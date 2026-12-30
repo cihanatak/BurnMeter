@@ -28,6 +28,8 @@
   alone.** With 340,000 calls it went from about 94 to 41 seconds, because `git log` runs once per
   repository instead of once per folder. Burnmeter now rests at least 1.5 times as long as a
   refresh took, and refreshes run at low priority on Windows.
+- **The first report of a new install comes sooner.** It reads the end of long logs instead
+  of all of them, and the names of your newest chats first.
 - **Tidier dashboard.** Menu labels, table numbers and times are no longer cut off; cards in
   a row end on one line; the needle no longer crosses the number; the menu fills the window
   at every zoom level and charts stay inside their cards on large monitors.
