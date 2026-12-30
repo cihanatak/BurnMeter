@@ -24,10 +24,11 @@
   a heavy one. It says so now.
 
 ### Changed
-- **A refresh takes less than half the time on a big history, and leaves the computer
-  alone.** With 340,000 calls it went from about 94 to 41 seconds, because `git log` runs once per
-  repository instead of once per folder. Burnmeter now rests at least 1.5 times as long as a
-  refresh took, and refreshes run at low priority on Windows.
+- **A refresh calculates faster on a big history, and leaves the computer alone.** With
+  340,000 calls the calculation went from about 60 to 17 seconds, because `git log` runs
+  once per repository instead of once per folder and chat names are kept between refreshes.
+  Reading the logs, the other part of a refresh, takes as long as before. Burnmeter now rests
+  at least 1.5 times as long as a refresh took, and refreshes run at low priority on Windows.
 - **The first report of a new install comes sooner.** It reads the end of long logs instead
   of all of them, and the names of your newest chats first.
 - **Tidier dashboard.** Menu labels, table numbers and times are no longer cut off; cards in
