@@ -890,8 +890,8 @@ function render(rep) {
   document.title = "Burnmeter — AI coding fuel gauge";
   $("version").textContent = "v" + (rep._meta?.version || "?");
   { const v = rep._meta?.version; if (v) { _showCheckAffordance(v); checkForUpdate(v); } }
-  $("data-source").textContent = `${rep._meta?.files_scanned ?? "?"} files · ${fmtInt(rep.record_count || 0)} records` + bmUnreadNote(rep);
-  $("data-source").title = bmUnreadHint(rep);
+  $("data-source").textContent = `${rep._meta?.files_scanned ?? "?"} files · ${fmtInt(rep.record_count || 0)} records` + bmUnreadNote(rep) + bmWaitingNote(rep);
+  $("data-source").title = bmUnreadHint(rep) || bmWaitingHint(rep);
 
   renderWelcome(rep);
   renderSpeedometer(heroRep, isCodex);   // hero gauge = scoped (all devices / one device)
@@ -1176,8 +1176,8 @@ function renderCombined(cl, cx) {
   $("version").textContent = "v" + (cl._meta?.version || cx._meta?.version || "?");
   { const v = cl._meta?.version || cx._meta?.version; if (v) { _showCheckAffordance(v); checkForUpdate(v); } }
   window.__multiDevice = new Set([...Object.keys(cl.by_device || {}), ...Object.keys(cx.by_device || {})]).size > 1;
-  $("data-source").textContent = `Claude ${fmtInt(cl.record_count || 0)} · Codex ${fmtInt(cx.record_count || 0)} records` + bmUnreadNote(cx);
-  $("data-source").title = bmUnreadHint(cx);
+  $("data-source").textContent = `Claude ${fmtInt(cl.record_count || 0)} · Codex ${fmtInt(cx.record_count || 0)} records` + bmUnreadNote(cx) + bmWaitingNote(cl, cx);
+  $("data-source").title = bmUnreadHint(cx) || bmWaitingHint(cl, cx);
   $("last-updated").textContent = "now";
   // Device-aware: each half reflects the device scope (default all devices combined).
   const scl = bmScopedHalf(cl, "claude"), scx = bmScopedHalf(cx, "codex");
@@ -1240,6 +1240,14 @@ function paintCombinedActive(side, rep) {
 // Codex compresses older logs (.jsonl.zst). A build that could not read some of them
 // (no zstd module in a pip install, or a damaged file) says so beside the record
 // count. A report from an older version has no such key.
+// Chats shown as last read while a virus scanner holds up their log (held_logs.py).
+function bmWaitingNote(...reps) {
+  const n = reps.reduce((a, r) => a + (r?._meta?.waiting_logs || 0), 0);
+  return n ? ` · ${n} chat${n === 1 ? "" : "s"} catching up` : "";
+}
+function bmWaitingHint(...reps) {
+  return bmWaitingNote(...reps) ? "Your virus scanner is checking a chat's log. Its newest messages are added when that is done." : "";
+}
 function bmUnreadNote(rep) {
   const n = rep?._meta?.compressed_unread || 0;
   return n ? ` · ${n} compressed Codex log${n === 1 ? "" : "s"} not read` : "";

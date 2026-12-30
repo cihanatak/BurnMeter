@@ -20,6 +20,7 @@ therefore folds a response's lines into one record by field-wise max — see
 `_merge_usage`.
 """
 from __future__ import annotations
+import io
 import json
 import os
 import re
@@ -28,6 +29,8 @@ from dataclasses import dataclass, field, asdict
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Callable, Iterator, Optional
+
+from .held_logs import LogAccess
 
 
 
@@ -549,7 +552,11 @@ def _rec_from_dict(d: dict) -> UsageRecord:
     return UsageRecord(**d)
 
 
-def parse_claude_file(path: Path, scan_device: str = "mac"):
+def _open_bytes(path: Path):
+    return path.open("rb")
+
+
+def parse_claude_file(path: Path, scan_device: str = "mac", opener: Optional[Callable] = None):
     """Parse ONE Claude JSONL → (records, intents, errors, parse_errors).
 
     Per-file ONLY: turn_id resolution is within-file; cross-file dedup +
@@ -558,6 +565,7 @@ def parse_claude_file(path: Path, scan_device: str = "mac"):
       - intents: {session_id: (text, ts_iso)} earliest user msg within this file.
       - errors:  list of tool_result error dicts.
       - parse_errors: count of malformed lines.
+    opener: opens the log for reading bytes (LogAccess.open); the default is open().
     """
     records: list[UsageRecord] = []
     intents: dict[str, tuple] = {}
@@ -572,7 +580,7 @@ def parse_claude_file(path: Path, scan_device: str = "mac"):
     uuid_map: dict[str, tuple[str, str, bool]] = {}
     last_raw_ts = None          # the latest stamp seen in this file, parsed only if needed
     try:
-        with path.open("r", encoding="utf-8", errors="replace") as fh:
+        with io.TextIOWrapper((opener or _open_bytes)(path), encoding="utf-8", errors="replace") as fh:
             for raw in fh:
                 s = raw.strip()
                 if not s:
@@ -739,7 +747,7 @@ def _recent_offset(fh, size: int, cut: bytes) -> int:
     return 0
 
 
-def parse_claude_recent(path: Path, scan_device: str, since: datetime):
+def parse_claude_recent(path: Path, scan_device: str, since: datetime, opener: Optional[Callable] = None):
     """parse_claude_file for the statusline: records and tool errors stamped at or
     after `since`, nothing else (no turn chains, no intents).
 
@@ -756,7 +764,7 @@ def parse_claude_recent(path: Path, scan_device: str, since: datetime):
     errs: list[dict] = []
     perr = 0
     try:
-        with path.open("rb") as fh:
+        with (opener or _open_bytes)(path) as fh:
             # A chat used for months weighs hundreds of MB, and today is its last few: on the
             # maker's machine the logs touched in a day were 3.5 GB, all read for a day's use.
             fh.seek(_recent_offset(fh, os.fstat(fh.fileno()).st_size, cut))
@@ -788,6 +796,7 @@ def load_records(
     extra_roots: Optional[list[Path]] = None,
     since: Optional[datetime] = None,
     progress: Optional[Callable[[dict], None]] = None,
+    held: Optional[dict] = None,
 ) -> tuple[list[UsageRecord], dict, dict[str, str]]:
     """Load all usage records from a Claude projects directory tree.
 
@@ -808,7 +817,10 @@ def load_records(
 
     progress: called about twice a second with files_done/files_total and
     bytes_done/bytes_total (the bytes that need reading, not served from the cache).
+
+    held: the logs the server keeps open or is opening (held_logs.LogAccess).
     """
+    access = LogAccess(held)
     records: list[UsageRecord] = []
     by_message: dict[str, UsageRecord] = {}   # message id → its merged record
     seen_lines: set[str] = set()              # line uuids already folded in
@@ -899,8 +911,15 @@ def load_records(
         files += 1
         key = str(path)
         c = _cached(key, sig) if since is None else None
+        if not c and key in access.not_ready:
+            # Its open is held up by a virus scanner, and the server is on it: this chat as
+            # last read, under its old signature, so a later refresh reads the rest.
+            old = cache.get(key)
+            if old and old.get("v") == _CLAUDE_CACHE_VERSION:
+                c = old
+                access.waiting += 1
         if since is not None:
-            f_recs, f_intents, f_errs, f_perr = parse_claude_recent(path, scan_device, since)
+            f_recs, f_intents, f_errs, f_perr = parse_claude_recent(path, scan_device, since, access.open)
             entry = None              # not cached: only part of the file was read
             read_done += sig[1]
         elif c:
@@ -911,7 +930,7 @@ def load_records(
             f_perr = c.get("perr", 0)
             entry = c
         else:
-            f_recs, f_intents, f_errs, f_perr = parse_claude_file(path, scan_device)
+            f_recs, f_intents, f_errs, f_perr = parse_claude_file(path, scan_device, access.open)
             entry = {
                 "v": _CLAUDE_CACHE_VERSION, "sig": sig,
                 "recs": [r.to_dict() for r in f_recs],
@@ -979,4 +998,5 @@ def load_records(
         "root_exists": True,
         "extra_roots": [str(r) for r in (extra_roots or [])],
         "error_events_count": len(error_events),
+        **access.stats(),
     }, user_intents, error_events

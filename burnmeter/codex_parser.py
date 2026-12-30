@@ -33,7 +33,8 @@ import os
 from pathlib import Path
 from typing import Callable, Iterator, Optional
 
-from .parser import UsageRecord, _local_device, _parse_timestamp, _root_prefixes, _under
+from .held_logs import LogAccess
+from .parser import UsageRecord, _local_device, _open_bytes, _parse_timestamp, _root_prefixes, _under
 
 # Codex CLI 0.164+ compresses finished rollouts to rollout-*.jsonl.zst. Plain
 # imports (not importlib strings) so PyInstaller's static analysis bundles the
@@ -144,7 +145,8 @@ def _epoch(iso: Optional[str]) -> float:
         return 0.0
 
 
-def parse_codex_file(path: Path, start_offset: int = 0, resume: Optional[dict] = None
+def parse_codex_file(path: Path, start_offset: int = 0, resume: Optional[dict] = None,
+                     opener: Optional[Callable] = None,
                      ) -> tuple[dict, list, Optional[str], Optional[dict], int, dict]:
     """Parse a Codex rollout file → KOMPAKT form (RAM disiplini).
 
@@ -183,7 +185,7 @@ def parse_codex_file(path: Path, start_offset: int = 0, resume: Optional[dict] =
                 raise CompressedReadError("no_zstd")
             fh = opener(path)
         else:
-            fh = path.open("rb")
+            fh = (opener or _open_bytes)(path)
         # Binary so byte offsets are exact; only consume newline-terminated lines.
         with fh:
             if offset:
@@ -395,8 +397,11 @@ def load_codex_records(
     extra_roots: Optional[list[Path]] = None,
     since_days: int = 90,
     progress: Optional[Callable[[dict], None]] = None,
+    held: Optional[dict] = None,
 ) -> tuple[list[UsageRecord], dict, dict[str, str]]:
     """Load Codex usage records with an incremental (path,mtime,size) cache.
+
+    held: the logs the server keeps open or is opening (held_logs.LogAccess).
 
     Returns (records sorted by time, stats, user_intents) — same shape as
     parser.load_records so the analytics pipeline is source-agnostic.
@@ -434,6 +439,7 @@ def load_codex_records(
         }, user_intents
 
     import time
+    access = LogAccess(held)
     cutoff_ts = (time.time() - since_days * 86400) if since_days and since_days > 0 else 0.0
     # Every log first (a stat each), so a long first read can say how far it is.
     plan = []
@@ -479,6 +485,11 @@ def load_codex_records(
                 read_done += need
                 continue
             cached = _usable_entry(raw_cached)
+            if cached and cached.get("sig") != sig and key in access.not_ready:
+                # Held up by a virus scanner while the server opens it: this chat as last
+                # read, under its old signature, so a later refresh reads the rest.
+                sig = cached.get("sig") or [0, 0]
+                access.waiting += 1
             try:
                 if cached:
                     old_sig = cached.get("sig") or [0, 0]
@@ -497,7 +508,8 @@ def load_codex_records(
                         resume = cached.get("resume")
                         meta, new_turns, intent2, rl2, offset, state = parse_codex_file(
                             path, start_offset=off0,
-                            resume=resume if isinstance(resume, dict) else {})
+                            resume=resume if isinstance(resume, dict) else {},
+                            opener=access.open)
                         turns = (cached.get("turns") or []) + new_turns
                         intent = cached.get("intent") or intent2
                         rl = rl2 or cached.get("rate_limits")
@@ -505,14 +517,14 @@ def load_codex_records(
                     else:
                         # shrunk / rotated / edited-in-place / compressed changed
                         # → safe full reparse
-                        meta, turns, intent, rl, offset, state = parse_codex_file(path)
+                        meta, turns, intent, rl, offset, state = parse_codex_file(path, opener=access.open)
                         reparsed += 1
                 else:
                     # New key. A session that was read as X.jsonl and now appears as
                     # X.jsonl.zst is parsed once more under its new path; the old
                     # entry drops out below because X.jsonl no longer exists, and
                     # the replay dedup would collapse any overlap anyway.
-                    meta, turns, intent, rl, offset, state = parse_codex_file(path)
+                    meta, turns, intent, rl, offset, state = parse_codex_file(path, opener=access.open)
                     reparsed += 1
             except CompressedReadError as e:
                 unread[e.reason] = unread.get(e.reason, 0) + 1
@@ -582,4 +594,5 @@ def load_codex_records(
         "compressed_files": compressed_files,
         "compressed_unread": sum(unread.values()),
         "compressed_unread_reasons": unread,
+        **access.stats(),
     }, user_intents
