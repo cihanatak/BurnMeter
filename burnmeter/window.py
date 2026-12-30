@@ -277,6 +277,7 @@ def _release_window_singleton() -> None:
 
 # --- window geometry: reopen at the user's last position + size --------------
 _WINDOW_GEOM = Path.home() / ".burnmeter" / "window_geometry.json"
+_EVENTS_LOG = Path.home() / ".burnmeter" / "window_events.log"
 
 
 def _virtual_screen():
@@ -515,7 +516,7 @@ def run_window(open_browser: bool = False, ensure_background: bool = False, **kw
         # means WebView2/OS minimized it; a `closed`→`shown` pair means our code recreated it.
         def _wlog(ev):
             try:
-                p = Path.home() / ".burnmeter" / "window_events.log"
+                p = _EVENTS_LOG
                 try:
                     if p.exists() and p.stat().st_size > 65536:
                         p.write_text("", encoding="utf-8")   # keep it tiny

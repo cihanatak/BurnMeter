@@ -40,3 +40,26 @@ def test_codex_pace_fires_when_no_rate_limit_pressure():
     }
     level, msg = evaluate(rep, "codex")
     assert level == 2 and "Spending pace" in msg
+
+
+def _limits(**dev):
+    return {"codex_rate_limits": {"pc": dev}, "weekly_cap": {}}
+
+
+def test_a_lone_weekly_window_in_the_primary_slot_still_alerts():
+    # Codex Pro since December 2026: one 10080-minute window, "secondary" is null.
+    import time
+    rep = _limits(primary={"used_percent": 96, "window_minutes": 10080, "resets_at": time.time() + 3600}, secondary=None)
+    assert evaluate(rep, "codex")[0] == 3
+
+
+def test_a_window_past_its_reset_does_not_alert():
+    import time
+    rep = _limits(primary={"used_percent": 99, "window_minutes": 300, "resets_at": time.time() - 60}, secondary=None)
+    assert evaluate(rep, "codex") == (0, "")
+
+
+def test_the_device_that_ran_codex_last_decides():
+    rep = {"codex_rate_limits": {"mac": {"_ts": 100, "primary": {"used_percent": 99}},
+                                 "pc": {"_ts": 200, "primary": {"used_percent": 3}}}, "weekly_cap": {}}
+    assert evaluate(rep, "codex") == (0, "")

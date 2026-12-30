@@ -1,5 +1,42 @@
 # Changelog
 
+## [0.3.10] — 2026-12-30
+
+### Fixed
+- **Codex cost was about 28% too high with GPT-6.3 Astra.** The model came out after 0.3.9
+  and was priced like GPT-6 Astra, with cached input at 2.5 times its real price. It has its
+  own row now, as do GPT-6.2 Astra and Sol, GPT-6.2 Cyber and the law and healthcare
+  variants. The next unlisted version of a model is priced like the newest one before it.
+- **Long Codex prompts are priced as OpenAI bills them.** Above 272,000 input tokens the
+  whole request costs about twice as much; Burnmeter used the short-prompt price for all of
+  them. This covers GPT-5.4 to GPT-6.3.
+- **Prices checked again on 30 December.** Claude Opus 5.6 and Sonnet 5.6 are no longer
+  marked as estimates. GPT-5.6 Sol is $5 in and $30 out, GPT-6 Rosalind $10 and $50.
+- **The Codex limit card names the limit you have.** Codex Pro now has one weekly limit;
+  the card called it the 5-hour limit and showed a weekly limit at 0%. The card goes by the
+  length Codex logs, shows only limits that exist, starts from 0 once a limit has reset, and
+  names your plan. Limit alerts follow the same rules.
+- **Codex totals say "last 90 days".** Codex chats you haven't used for 90 days are not
+  read, but the cards said "all-time".
+- **Model split adds up.** The total left out every model after the eighth, and Opus 5.5
+  and Opus 5 had the same color.
+- **"Your heaviest week" could be lower than this week.** It was never your heaviest, only
+  a heavy one. It says so now.
+
+### Changed
+- **A refresh takes less than half the time on a big history, and leaves the computer
+  alone.** With 340,000 calls it went from about 94 to 41 seconds, because `git log` runs once per
+  repository instead of once per folder. Burnmeter now rests at least 1.5 times as long as a
+  refresh took, and refreshes run at low priority on Windows.
+- **The first report of a new install comes sooner.** It reads the end of long logs instead
+  of all of them, and the names of your newest chats first.
+- **Tidier dashboard.** Menu labels, table numbers and times are no longer cut off; cards in
+  a row end on one line; the needle no longer crosses the number; the menu fills the window
+  at every zoom level and charts stay inside their cards on large monitors.
+- **Updates can only be started on the computer Burnmeter runs on,** also when the
+  dashboard is opened to the network with `--host`.
+- The Windows app runs on Electron 45.8.3, with its browser security fixes.
+
 ## [0.3.9] — 2026-11-12
 
 ### Fixed

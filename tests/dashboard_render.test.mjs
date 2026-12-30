@@ -70,7 +70,7 @@ globalThis.location = windowStub.location;
 // Evaluate dashboard.js and capture the pure functions under test. Function declarations
 // are local to the wrapper; the appended assignment captures them out.
 const run = new Function(
-  code + "\n; globalThis.__BM = { bmScopedHalf, bmScopedRep, bmDeviceAgg, bmDeviceAggFresh, liveBurnRate, bmPathParts, bmProjCell, liveWhere, refresh, fetchT, renderPricingNote, modelDisplay, bmNewChart, renderOverviewFleet, renderDeviceBreakdown, renderCombinedFleet, bmDur, bmChatCost, computeGaugeSpec, drawGaugeSvg, bmOnlineState, bmSnapFresh, proSyncNote, proDevicesHtml, proNote, proNoteHtml, proSignedInHeader, renderChats, bmChatList, showWarming, shareStats, sharePlanLine, shareText };"
+  code + "\n; globalThis.__BM = { bmScopedHalf, bmScopedRep, bmDeviceAgg, bmDeviceAggFresh, liveBurnRate, bmPathParts, bmProjCell, liveWhere, refresh, fetchT, renderPricingNote, modelDisplay, bmNewChart, renderOverviewFleet, renderDeviceBreakdown, renderCombinedFleet, bmDur, bmChatCost, computeGaugeSpec, drawGaugeSvg, bmOnlineState, bmSnapFresh, proSyncNote, proDevicesHtml, proNote, proNoteHtml, proSignedInHeader, renderChats, bmChatList, showWarming, shareStats, sharePlanLine, shareText, bmCodexLimits, resetIn, fmtMoneyCell, alertLevelOf };"
 );
 run();
 const { bmScopedHalf, bmScopedRep, liveBurnRate, bmPathParts, bmProjCell, liveWhere } = globalThis.__BM;
@@ -444,6 +444,10 @@ passed += 1;
     ["claude-opus-4-20250514", "Opus 4"], ["claude-3-5-sonnet-20241022", "Sonnet 3.5"],
     ["claude-haiku-4-5-20251001", "Haiku 4.5"], ["claude-opus-5-5[1m]", "Opus 5.5"],
     ["gpt-5.5-codex", "GPT-5.5 Codex"],
+    ["gpt-6.3-astra", "GPT-6.3 Astra"],
+    ["gpt-6.2-sol", "GPT-6.2 Sol"],
+    ["gpt-5.4-mini", "GPT-5.4 mini"],
+    ["gpt-5.2", "GPT-5.2"],
   ]) { assert.equal(modelDisplay(id), want, id); passed += 1; }
 }
 
@@ -722,6 +726,34 @@ passed += 1;
   const htmlS = readFileSync(join(__dirname, "..", "burnmeter", "static", "dashboard.html"), "utf8");
   assert.ok(/id="share-plan"[^>]*placeholder="e.g. 200"/.test(htmlS), "share plan placeholder");
   passed += 14;
+}
+
+// === 0.3.10: Codex limits are named by their length, not by their slot ===
+{
+  const { bmCodexLimits, resetIn, fmtMoneyCell, alertLevelOf } = globalThis.__BM;
+  const now = Date.now() / 1000, wrap = (dev) => ({ codex_rate_limits: { pc: dev } });
+  // Codex Pro since December 2026: one window, a week long, in "primary".
+  const pro = bmCodexLimits(wrap({ plan_type: "pro", primary: { used_percent: 26, window_minutes: 10080, resets_at: now + 5e5 }, secondary: null }));
+  assert.equal(pro.windows.length, 1, "no invented second bar");
+  assert.deepEqual([pro.windows[0].label, pro.windows[0].pct, pro.plan], ["weekly limit", 26, "Pro"]);
+  const plus = bmCodexLimits(wrap({ plan_type: "plus", primary: { used_percent: 40, window_minutes: 300, resets_at: now + 900 }, secondary: { used_percent: 12, window_minutes: 10080, resets_at: now + 9e4 } }));
+  assert.deepEqual(plus.windows.map(w => [w.label, w.pct]), [["weekly limit", 12], ["5-hour limit", 40]]);
+  const old = bmCodexLimits(wrap({ primary: { used_percent: 5 }, secondary: { used_percent: 6 } }));
+  assert.deepEqual(old.windows.map(w => w.label), ["weekly limit", "5-hour limit"], "logs without window_minutes keep the old slots");
+  const over = bmCodexLimits(wrap({ primary: { used_percent: 97, window_minutes: 300, resets_at: now - 60 } }));
+  assert.deepEqual([over.windows[0].pct, over.windows[0].resetsAt], [0, 0], "a window past its reset is empty");
+  assert.equal(alertLevelOf({ codex_rate_limits: { pc: { primary: { used_percent: 97, window_minutes: 300, resets_at: now - 60 } } } }, true).level, 0);
+  assert.equal(alertLevelOf({ codex_rate_limits: { pc: { primary: { used_percent: 97, window_minutes: 10080, resets_at: now + 60 } } } }, true).level, 3);
+  assert.deepEqual(bmCodexLimits({}), { windows: [], plan: "" });
+  const two = bmCodexLimits({ codex_rate_limits: { mac: { _ts: 1, primary: { used_percent: 90, window_minutes: 300, resets_at: now + 60 } }, pc: { _ts: 2, primary: { used_percent: 3, window_minutes: 300, resets_at: now + 60 } } } });
+  assert.equal(two.windows[0].pct, 3, "the device that ran Codex last");
+  assert.equal(resetIn(now + 150 * 3600 + 42 * 60 + 5), "6d 6h");
+  assert.equal(resetIn(now + 47 * 3600 + 65), "47h 1m");
+  assert.deepEqual([fmtMoneyCell(148.98), fmtMoneyCell(99.5), fmtMoneyCell(null)], ["$149", "$99.50", "$0.00"]);
+  assert.ok(/rep\.__scopeLabel \? "90 days per device" : "last 90 days"/.test(code), "several devices: not one shared 90-day window");
+  const css = readFileSync(join(__dirname, "..", "burnmeter", "static", "dashboard.css"), "utf8");
+  assert.equal((css.match(/100vh/g) || []).length, 1, "heights use --win-h: 100vh is wrong on a zoomed page");
+  passed += 13;
 }
 
 console.log(`dashboard_render: ${passed} assertions passed`);

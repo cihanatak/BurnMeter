@@ -717,6 +717,28 @@ def _newest_stamp(raw: bytes) -> bytes:
     return newest
 
 
+# Reading the tail of a log: how far from its end to look first, and how much to sample there.
+_TAIL_STEP = 4 << 20
+_TAIL_PROBE = 1 << 20
+
+
+def _recent_offset(fh, size: int, cut: bytes) -> int:
+    """Where in a log its recent lines can start: 0, or a line start before which a whole
+    sample is older than `cut`. A log is only ever appended to, so what precedes an old
+    stretch is older still. Looks back 4 MB, 8 MB, 16 MB… from the end."""
+    back = _TAIL_STEP
+    while back < size:
+        fh.seek(size - back)
+        fh.readline()                       # the line this position fell into
+        start = fh.tell()
+        stamps = [_newest_stamp(line) for line in fh.read(_TAIL_PROBE).split(b"\n")]
+        newest = max(stamps, default=b"")
+        if newest and newest < cut:
+            return start
+        back *= 2
+    return 0
+
+
 def parse_claude_recent(path: Path, scan_device: str, since: datetime):
     """parse_claude_file for the statusline: records and tool errors stamped at or
     after `since`, nothing else (no turn chains, no intents).
@@ -735,6 +757,9 @@ def parse_claude_recent(path: Path, scan_device: str, since: datetime):
     perr = 0
     try:
         with path.open("rb") as fh:
+            # A chat used for months weighs hundreds of MB, and today is its last few: on the
+            # maker's machine the logs touched in a day were 3.5 GB, all read for a day's use.
+            fh.seek(_recent_offset(fh, os.fstat(fh.fileno()).st_size, cut))
             for raw in fh:
                 if _newest_stamp(raw) < cut:
                     continue

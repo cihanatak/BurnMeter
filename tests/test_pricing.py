@@ -6,7 +6,7 @@ month by ~24%. Both slipped through 74 passing tests because NOTHING asserted
 that a model maps to the right price — only that the arithmetic was consistent.
 
 Rates below were verified against platform.claude.com/docs/en/about-claude/pricing
-and developers.openai.com/api/docs/pricing on 2026-11-12. When a provider changes
+and developers.openai.com/api/docs/pricing on 2026-12-30. When a provider changes
 a price or ships a model, update PRICES *and* this file together; a failure here
 means the table drifted from reality.
 
@@ -39,6 +39,8 @@ from burnmeter.pricing import (
 
 # model id -> (input, output, cache_read, cache_write_5m) per 1M tokens
 LIVE_RATES = {
+    "claude-opus-5-6":            (4.00, 20.00, 0.20, 5.00),
+    "claude-sonnet-5-6":          (2.00, 10.00, 0.10, 2.50),
     "claude-opus-5-5":            (4.00, 20.00, 0.20, 5.00),
     "claude-opus-5":              (5.00, 25.00, 0.50, 6.25),
     "claude-opus-4-8":            (5.00, 25.00, 0.50, 6.25),
@@ -62,15 +64,37 @@ LIVE_RATES = {
     "claude-haiku-5-5":           (0.10, 0.50, 0.01, 0.125),
     "claude-haiku-4-5-20251001":  (1.00, 5.00, 0.10, 1.25),
     "claude-3-5-haiku-20241022":  (0.80, 4.00, 0.08, 1.00),
+    "gpt-6.3-astra":              (8.00, 40.00, 0.40, 8.00),
+    "gpt-6.2-astra":              (8.00, 40.00, 0.40, 8.00),
+    "gpt-6.2-sol":                (2.00, 10.00, 0.10, 2.00),
     "gpt-6-astra":                (10.00, 50.00, 1.00, 10.00),
     "gpt-6.1-sol":                (2.00, 10.00, 0.10, 2.00),
     "gpt-6.1-terra":              (1.00, 5.00, 0.05, 1.00),
     "gpt-6-sol":                  (2.00, 10.00, 0.20, 2.00),
     "gpt-6-luna":                 (0.10, 0.50, 0.01, 0.10),
     "gpt-6-cyber":                (20.00, 100.00, 2.00, 20.00),
-    "gpt-6-rosalind":             (15.00, 75.00, 1.50, 15.00),
+    "gpt-6-rosalind":             (10.00, 50.00, 1.00, 10.00),
     "gpt-6-astra-law":            (10.00, 50.00, 1.00, 10.00),
-    "gpt-5.6-sol":                (4.00, 20.00, 0.40, 4.00),
+    "gpt-5.6-sol":                (5.00, 30.00, 0.50, 5.00),
+    "gpt-6.3-astra-law":          (8.00, 40.00, 0.40, 8.00),
+    "gpt-6.3-astra-healthcare":   (8.00, 40.00, 0.40, 8.00),
+    "gpt-6.2-astra-law":          (8.00, 40.00, 0.40, 8.00),
+    "gpt-6.2-astra-healthcare":   (8.00, 40.00, 0.40, 8.00),
+    "gpt-6.2-sol-healthcare":     (2.00, 10.00, 0.10, 2.00),
+    "gpt-6-astra-healthcare":     (10.00, 50.00, 1.00, 10.00),
+    "gpt-6.1-sol-healthcare":     (2.00, 10.00, 0.10, 2.00),
+    "gpt-6.1-terra-healthcare":   (1.00, 5.00, 0.05, 1.00),
+    "gpt-6-luna-healthcare":      (0.10, 0.50, 0.01, 0.10),
+    "gpt-6.2-cyber":              (40.00, 200.00, 2.00, 40.00),
+    "gpt-rosalind-research":      (5.00, 25.00, 0.50, 5.00),
+    "gpt-rosalind-discovery":     (5.00, 25.00, 0.50, 5.00),
+    "gpt-5.6-cyber":              (12.50, 75.00, 1.25, 12.50),
+    "gpt-5.5-cyber-preview":      (12.50, 75.00, 1.25, 12.50),
+    "gpt-5-search-api":           (1.25, 10.00, 0.125, 1.25),
+    "gpt-4.1":                    (2.00, 8.00, 0.50, 2.00),
+    "gpt-4.1-mini":               (0.40, 1.60, 0.10, 0.40),
+    "gpt-4o":                     (2.50, 10.00, 1.25, 2.50),
+    "gpt-4o-mini":                (0.15, 0.60, 0.075, 0.15),
     "gpt-5.6-terra":              (2.00, 12.00, 0.20, 2.00),
     "gpt-5.6-luna":               (0.20, 1.20, 0.02, 0.20),
     "gpt-5.5-pro":                (30.00, 180.00, 30.00, 30.00),
@@ -227,17 +251,17 @@ def test_variant_beats_version_for_openai_ids():
 def test_gpt56_tiers_are_not_collapsed_into_one_price():
     """Sol/Terra/Luna differ by 20x. Pricing Luna as the flagship reported a
     cost-cutting user's spend at ~25x reality — the tool would look broken."""
-    luna = estimate_cost_usd("gpt-5.6-luna", input_tokens=1_000_000)
-    terra = estimate_cost_usd("gpt-5.6-terra", input_tokens=1_000_000)
-    sol = estimate_cost_usd("gpt-5.6-sol", input_tokens=1_000_000)
-    assert (luna, terra, sol) == (pytest.approx(0.20), pytest.approx(2.00), pytest.approx(4.00))
-    assert luna < terra < sol < estimate_cost_usd("gpt-6-astra", input_tokens=1_000_000)
+    luna = estimate_cost_usd("gpt-5.6-luna", input_tokens=100_000)
+    terra = estimate_cost_usd("gpt-5.6-terra", input_tokens=100_000)
+    sol = estimate_cost_usd("gpt-5.6-sol", input_tokens=100_000)
+    assert (luna, terra, sol) == (pytest.approx(0.020), pytest.approx(0.200), pytest.approx(0.500))
+    assert luna < terra < sol < estimate_cost_usd("gpt-6-astra", input_tokens=100_000)
 
 
 def test_gpt6_astra_is_not_priced_as_gpt55():
-    """Astra bills at twice GPT-5.5 on both sides; the generic 'gpt' fallback halved it."""
-    assert estimate_cost_usd("gpt-6-astra", input_tokens=1_000_000, output_tokens=1_000_000) == \
-        pytest.approx(60.00)
+    """Astra bills at twice GPT-5.5's input; the generic 'gpt' fallback halved it."""
+    assert estimate_cost_usd("gpt-6-astra", input_tokens=100_000, output_tokens=100_000) == \
+        pytest.approx(6.00)
     assert resolve_price("gpt-6-astra")[0] == "gpt-6-astra"
 
 
@@ -463,7 +487,7 @@ def test_unknown_future_fable_is_estimated_at_the_newest_row():
     assert is_price_estimated("claude-fable-6-0")
 
 
-@pytest.mark.parametrize("model", [m for m in LIVE_RATES if m.startswith(("gpt-5", "gpt-6", "o4"))])
+@pytest.mark.parametrize("model", [m for m in LIVE_RATES if m.startswith(("gpt-", "o4"))])
 def test_listed_openai_ids_are_exact_with_their_own_price(model):
     assert resolve_price(model) == (model, True)
 
@@ -498,7 +522,7 @@ def test_gpt56_tier_names_count_only_as_gpt_56_tier():
 def test_gpt61_sol_is_its_own_row_not_astra_or_gpt56_sol():
     assert resolve_price("gpt-6.1-sol") == ("gpt-6.1-sol", True)
     assert resolve_price("gpt-6.1-sol-2026-11-01") == ("gpt-6.1-sol", True)
-    assert estimate_cost_usd("gpt-6.1-sol", input_tokens=1_000_000) == pytest.approx(2.00)
+    assert estimate_cost_usd("gpt-6.1-sol", input_tokens=100_000) == pytest.approx(0.20)
     assert resolve_price("gpt-6.1-sol")[0] not in ("gpt-6-astra", "gpt-5.6-sol")
     # and the reverse: 5.6 / 6 sol are different rows
     assert resolve_price("gpt-5.6-sol")[0] == "gpt-5.6-sol"
@@ -506,20 +530,63 @@ def test_gpt61_sol_is_its_own_row_not_astra_or_gpt56_sol():
 
 
 def test_unlisted_gpt6_ids_and_codex_auto_review_are_flagged():
-    assert resolve_price("gpt-6.2-sol") == ("gpt-6.1-sol", False)
+    assert resolve_price("gpt-6.4-sol") == ("gpt-6.2-sol", False)
     tier, exact = resolve_price("codex-auto-review")
     assert exact is False and tier == "gpt-5.3-codex"
     assert is_price_estimated("codex-auto-review")
 
 
 @pytest.mark.parametrize("model, row", [
-    ("gpt-6.2-sol", "gpt-6.1-sol"),
-    ("gpt-7-sol", "gpt-6.1-sol"),
+    ("gpt-6.4-sol", "gpt-6.2-sol"),
+    ("gpt-7-sol", "gpt-6.2-sol"),
     ("gpt-6.2-terra", "gpt-6.1-terra"),
     ("gpt-6.5-luna", "gpt-6-luna"),
-    ("gpt-6.2", "gpt-6-astra"),
+    ("gpt-6.4-astra", "gpt-6.3-astra"),   # not the first astra's price, as gpt-6.3 got in 0.3.9
+    ("gpt-6.4", "gpt-6.3-astra"),
 ])
 def test_unlisted_gpt6_release_falls_to_its_own_tier(model, row):
     # An unlisted point release keeps its tier's price (flagged), not the flagship's.
     assert resolve_price(model) == (row, False)
 
+
+# id -> (long input, long cached, long output), same page: above 272,000 input tokens.
+LONG_RATES = {
+    "gpt-6.3-astra": (16.00, 0.80, 60.00),
+    "gpt-6.2-astra": (16.00, 0.80, 60.00),
+    "gpt-6-astra":   (20.00, 2.00, 75.00),
+    "gpt-6.2-sol":   (4.00, 0.20, 15.00),
+    "gpt-6.1-sol":   (4.00, 0.20, 15.00),
+    "gpt-6-sol":     (4.00, 0.40, 15.00),
+    "gpt-6.1-terra": (2.00, 0.10, 7.50),
+    "gpt-6-luna":    (0.20, 0.02, 0.75),
+    "gpt-5.6-sol":   (10.00, 1.00, 45.00),
+    "gpt-5.6-terra": (4.00, 0.40, 18.00),
+    "gpt-5.6-luna":  (0.40, 0.04, 1.80),
+    "gpt-5.5":       (10.00, 1.00, 45.00),
+    "gpt-5.4":       (5.00, 0.50, 22.50),
+}
+
+
+@pytest.mark.parametrize("model", LONG_RATES)
+def test_openai_long_prompts_bill_the_whole_request_at_the_long_rates(model):
+    inp, cached, out = LONG_RATES[model]
+    # 272,000 tokens of prompt, cached part included, is still short; one more is long.
+    at_limit = estimate_cost_usd(model, input_tokens=2_000, cache_read_tokens=270_000, output_tokens=1_000)
+    s = LIVE_RATES[model]
+    assert at_limit == pytest.approx((2_000 * s[0] + 270_000 * s[2] + 1_000 * s[1]) / 1e6)
+    over = estimate_cost_usd(model, input_tokens=2_001, cache_read_tokens=270_000, output_tokens=1_000)
+    assert over == pytest.approx((2_001 * inp + 270_000 * cached + 1_000 * out) / 1e6)
+
+
+def test_models_without_a_long_tier_keep_one_price():
+    for m in ("gpt-5.3-codex", "gpt-5.2", "gpt-5.4-mini", "claude-opus-5-6", "claude-fable-5-2"):
+        assert price_for(m).long is None, m
+
+
+def test_a_long_codex_chat_is_priced_call_by_call():
+    """0.3.9 billed gpt-6.3-astra at gpt-6-astra's $1 cached rate: a December of real use
+    read $20,332 where OpenAI's price list gives $15,906."""
+    short = estimate_cost_usd("gpt-6.3-astra", input_tokens=1_000, cache_read_tokens=200_000, output_tokens=300)
+    long = estimate_cost_usd("gpt-6.3-astra", input_tokens=1_000, cache_read_tokens=600_000, output_tokens=300)
+    assert short == pytest.approx(0.008 + 0.080 + 0.012)
+    assert long == pytest.approx(0.016 + 0.480 + 0.018)

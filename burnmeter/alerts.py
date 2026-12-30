@@ -31,6 +31,7 @@ from __future__ import annotations
 import json
 import smtplib
 import ssl
+import time
 import urllib.request
 from email.message import EmailMessage
 from pathlib import Path
@@ -89,10 +90,11 @@ def evaluate(report: dict, source: str) -> tuple[int, str]:
     if source == "codex":
         rls = report.get("codex_rate_limits") or {}
         if rls:
-            dev = rls.get("mac") or next(iter(rls.values()), {}) or {}
-            primary = (dev.get("primary") or {}).get("used_percent") or 0
-            secondary = (dev.get("secondary") or {}).get("used_percent") or 0
-            bp = max(primary, secondary)
+            # The device that ran Codex last; a window past its reset is empty again.
+            dev = max((d for d in rls.values() if d), key=lambda d: d.get("_ts") or 0, default={})
+            now = time.time()
+            bp = max([0] + [w.get("used_percent") or 0 for w in (dev.get("primary"), dev.get("secondary"))
+                            if w and not 0 < (w.get("resets_at") or 0) <= now])
             if bp >= RATE_LIMIT_CRIT:
                 level, msg = 3, f"\U0001f534 Codex limit at {round(bp)}% — throttle is IMMINENT"
             elif bp >= RATE_LIMIT_WARN:

@@ -11,3 +11,5 @@ import sys
 
 # CREATE_NO_WINDOW (0x08000000) on Windows; 0 elsewhere.
 NO_WINDOW = 0x08000000 if sys.platform.startswith("win") else 0
+# BELOW_NORMAL_PRIORITY_CLASS: a background refresh yields to whatever the user is doing.
+LOW_PRIORITY = 0x00004000 if sys.platform.startswith("win") else 0
