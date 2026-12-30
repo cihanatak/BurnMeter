@@ -40,7 +40,7 @@ python -m burnmeter serve --port 9876 --no-shortcut
 ```
 
 `[sync]` adds `cryptography`, which the Pro sync tests need; `Pillow` is used by
-the tray icon test. The core itself has no third-party dependencies.
+the tray icon test. The core itself needs only `backports.zstd`, and nothing on Python 3.14 or newer.
 
 ## Tests
 

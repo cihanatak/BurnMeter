@@ -34,6 +34,16 @@ else:
 LANDING_FILE = STATIC_DIR.parent.parent / "docs" / "index.html"   # repo_root/docs/index.html — web-deploy ile TEK kaynak (drift yok); pip-install'da yoksa graceful 404
 
 
+def _is_loopback(addr: str) -> bool:
+    """True for a client on this very machine (127.0.0.0/8, ::1, ::ffff:127.0.0.1)."""
+    import ipaddress
+    try:
+        ip = ipaddress.ip_address((addr or "").split("%", 1)[0])
+    except ValueError:
+        return False
+    return (getattr(ip, "ipv4_mapped", None) or ip).is_loopback
+
+
 class _Cache:
     """Memoized report cache backed by a short-lived BUILD WORKER subprocess.
 
@@ -71,6 +81,7 @@ class _Cache:
         self._report = None
         self._report_key = None
         self._report_at = 0.0
+        self._build_s = 0.0           # how long the last full build took
         # The first build of a cold cache (a fresh install reads its whole history):
         self._partial = None          # the quick report, until the full one is in
         self._partial_key = None
@@ -123,7 +134,7 @@ class _Cache:
 
     def _run_worker(self, overrides: Optional[dict] = None,
                     progress_path: Optional[str] = None,
-                    timeout: int = 1200) -> Optional[dict]:
+                    timeout: int = 1200, low_priority: bool = False) -> Optional[dict]:
         """Spawn the build worker; return its report dict or None on failure.
 
         Config and result go through TEMP FILES (env vars), not stdin/stdout — a
@@ -131,7 +142,7 @@ class _Cache:
         writing the report to stdout crashed with OSError [Errno 22]."""
         import subprocess
         import tempfile
-        from ._proc import NO_WINDOW
+        from ._proc import LOW_PRIORITY, NO_WINDOW
         # Frozen (PyInstaller) exe has no `python -m`: re-invoke the exe with a
         # `_worker` arg, which the frozen entry routes to burnmeter._worker.main().
         if getattr(sys, "frozen", False):
@@ -152,7 +163,8 @@ class _Cache:
                 env["BURNMETER_WORKER_PROGRESS"] = progress_path
             proc = subprocess.run(
                 worker_argv, capture_output=True, text=True, timeout=timeout,
-                creationflags=NO_WINDOW, env=env,   # NO_WINDOW: no cmd flash per rebuild
+                # NO_WINDOW: no cmd flash per rebuild
+                creationflags=NO_WINDOW | (LOW_PRIORITY if low_priority else 0), env=env,
             )
             if proc.returncode != 0:
                 sys.stderr.write(f"[burnmeter] worker rc={proc.returncode}: {(proc.stderr or '')[:300]}\n")
@@ -169,13 +181,15 @@ class _Cache:
                     pass
 
     def _do_build(self, build_fn, key, progress_path: Optional[str] = None,
-                  timeout: int = 1200):
+                  timeout: int = 1200, low_priority: bool = False):
         """Run the heavy build (worker subprocess, RAM-bounded; in-process on
         worker failure) and store it. Assumes self._build_lock is held."""
         report = None
+        began = time.time()
         if self.worker_config is not None:
             # heavy work in a process that then dies
-            report = self._run_worker(progress_path=progress_path, timeout=timeout)
+            report = self._run_worker(progress_path=progress_path, timeout=timeout,
+                                      low_priority=low_priority)
         if report is None:
             # Fallback: in-process (records discarded right after to limit RSS).
             records, stats, intents, errors = self._loader()
@@ -188,13 +202,20 @@ class _Cache:
             self._report = report
             self._report_key = key
             self._report_at = time.time()
+            self._build_s = self._report_at - began
             self._stale = None
         return report
+
+    def _fresh_for(self) -> float:
+        """How long a report counts as fresh. Rest at least 1.5 times as long as the build
+        took: with 340,000 calls a build takes about a minute, and a fixed 30 s kept one CPU
+        core busy three quarters of the time for as long as the window was open."""
+        return max(self.ttl, 1.5 * self._build_s)
 
     def _bg_rebuild(self, build_fn, key):
         """Refresh the cache off the request path; release the build lock after."""
         try:
-            self._do_build(build_fn, key)
+            self._do_build(build_fn, key, low_priority=True)
         except Exception as e:                # never let a bg thread die silently
             sys.stderr.write(f"[burnmeter] bg rebuild failed: {e}\n")
         finally:
@@ -213,7 +234,7 @@ class _Cache:
         cache (first load) or an explicit ?refresh=1 blocks on the build."""
         now = time.time()
         have = self._report is not None and self._report_key == key
-        if have and not force and (now - self._report_at) <= self.ttl:
+        if have and not force and (now - self._report_at) <= self._fresh_for():
             return self._report                       # fresh
 
         if force:
@@ -591,6 +612,12 @@ def make_handler(cache: _Cache, codex_cache: Optional[_Cache] = None):
                 # reaches the pip install. Source is the fixed official repo.
                 if self.headers.get("X-Burnmeter-Update") != "1":
                     _json_response(self, 403, {"ok": False, "message": "forbidden"})
+                    return
+                # Opened to the network (--host 0.0.0.0) the page may be read from another
+                # machine; installing software stays with this one.
+                if not _is_loopback(self.client_address[0]):
+                    _json_response(self, 403, {"ok": False, "message":
+                                               "update Burnmeter on the computer it runs on"})
                     return
                 # Return INSTANTLY, then a DETACHED updater stops this server, runs
                 # pip, and relaunches. We must NOT run pip inside this request: the

@@ -23,6 +23,12 @@
 // On a 150%-scaled monitor the dashboard renders large; this lets the user scale
 // it down (Ctrl +/-/0 or the header − %  + control) and remembers the choice.
 // First run with no preference picks a smaller default on high-DPI screens.
+// Inside a zoomed page 100vh is the window's height times the zoom: the sidebar ended above
+// the bottom at 90% and pushed Settings off the screen at 112%. The CSS divides by this.
+function bmZoomVar() {
+  const z = (parseFloat(document.documentElement.style.zoom) || 1) * (parseFloat(document.body?.style.zoom) || 1);
+  document.documentElement.style.setProperty("--bm-zoom", String(z));
+}
 (function () {
   const KEY = "burnmeter_zoom";
   const MIN = 0.5, MAX = 1.5, STEP = 0.1;
@@ -39,6 +45,7 @@
   };
   const apply = (z) => {
     document.documentElement.style.zoom = z;          // Chromium/WebView2 CSS zoom
+    bmZoomVar();
     const pct = document.getElementById("zoom-pct");
     if (pct) pct.textContent = Math.round(z * 100) + "%";
   };
@@ -80,13 +87,42 @@ function relTime(iso) {
   if (diff < 86400) return Math.floor(diff / 3600) + "h ago";
   const d = Math.floor(diff / 86400);
   if (d < 7) return d + "d ago";
-  return new Date(iso).toISOString().slice(0, 10);
+  // "Dec 22", or "Dec 2025" for another year: an ISO date did not fit the narrow time columns.
+  const t = new Date(iso), thisYear = t.getFullYear() === new Date().getFullYear();
+  return t.toLocaleDateString("en-US", thisYear ? { month: "short", day: "numeric" } : { month: "short", year: "numeric" });
 }
 function resetIn(epochSec) {
   if (!epochSec) return "";
   const rem = Math.max(0, epochSec - Date.now() / 1000);
   const h = Math.floor(rem / 3600), m = Math.floor((rem % 3600) / 60);
+  if (h >= 48) return `${Math.floor(h / 24)}d ${h % 24}h`;
   return h >= 1 ? `${h}h ${m}m` : `${m}m`;
+}
+// Table cells: cents stop mattering at $100, and "$148.98" was cut to "$148.…".
+const fmtMoneyCell = (n) => (Number(n) || 0) >= 100 ? fmtMoney0(n) : fmtMoney(n);
+// The limit windows Codex logged, longest first. Codex says how long each one is
+// (window_minutes); which slot it sits in means nothing: since Dec 2026 a Pro plan has
+// one window, a week long, in "primary", which used to be the 5-hour one. Logs without
+// window_minutes keep the old meaning. A window past its reset starts again from 0.
+function bmCodexLimits(rep) {
+  const devs = Object.values(rep?.codex_rate_limits || {}).filter(Boolean);
+  const dev = devs.sort((a, b) => (b._ts || 0) - (a._ts || 0))[0] || {};
+  const now = Date.now() / 1000;
+  const windows = [["primary", 300], ["secondary", 10080]].flatMap(([slot, legacyMin]) => {
+    const w = dev[slot];
+    if (!w || w.used_percent == null) return [];
+    const min = Number(w.window_minutes) || legacyMin, over = !!w.resets_at && w.resets_at <= now;
+    const days = min / 1440, hours = Math.round(min / 60);
+    const [label, sub] = days >= 6 && days <= 8 ? ["weekly limit", "used this week"]
+      : days >= 27 && days <= 32 ? ["monthly limit", "used this month"]
+      : days >= 2 ? [`${Math.round(days)}-day limit`, `used in this ${Math.round(days)}-day window`]
+      : [`${hours}-hour limit`, `used in this ${hours}-hour window`];
+    return [{ min, label, sub: over ? "reset since your last Codex turn" : sub,
+              pct: over ? 0 : Number(w.used_percent) || 0, resetsAt: over ? 0 : w.resets_at }];
+  }).sort((a, b) => b.min - a.min);
+  const plan = { plus: "Plus", pro: "Pro", prolite: "Pro Lite", team: "Team", business: "Business",
+                 enterprise: "Enterprise", edu: "Edu", go: "Go", free: "Free" }[dev.plan_type] || "";
+  return { windows, plan };
 }
 function modelToFamily(m) {
   m = (m || "").toLowerCase();
@@ -115,8 +151,9 @@ function modelDisplay(m) {
   if (c) return name(c[1]) + " " + ver(c[2], c[3]);
   c = low.match(/(?:^|\D)(\d)(?:[-.](\d))?-(opus|sonnet|haiku)/);   // claude-3-5-sonnet-…
   if (c) return name(c[3]) + " " + ver(c[1], c[2]);
-  const g = low.match(/gpt-?(\d+(?:\.\d+)?)(-?(codex|mini))?/);
-  if (g) return "GPT-" + g[1] + (g[3] === "codex" ? " Codex" : g[3] === "mini" ? " mini" : "");
+  // The tier belongs to the name: gpt-6.2-astra costs four times gpt-6.2-sol.
+  const g = low.match(/gpt-?(\d+(?:\.\d+)?)(?:-?(codex|mini|nano|pro|astra|sol|terra|luna|cyber)(?![a-z]))?/);
+  if (g) return "GPT-" + g[1] + (!g[2] ? "" : " " + (g[2] === "mini" || g[2] === "nano" ? g[2] : name(g[2])));
   return raw;
 }
 // Chart.js comes from a CDN. Offline or blocked, `Chart` is undefined, and the first
@@ -1287,13 +1324,13 @@ function drawGaugeSvg(svgEl, g) {
     return `<text class="speedo-tick-label" x="${p.x.toFixed(1)}" y="${p.y.toFixed(1)}" text-anchor="${anc}" dominant-baseline="middle">${t.l}</text>`;
   }).join("");
   const clamped = Math.max(0, Math.min(g.value, max)), na = 180 - (clamped / max) * 180;
-  const tip = polarToCartesian(cx, cy, r - 6, na), tail = polarToCartesian(cx, cy, -24, na);
+  const tip = polarToCartesian(cx, cy, r - 6, na), tail = { x: cx, y: cy };   // no tail behind the hub: it crossed the $/hr number
   const needleCol = g.zone[0] === "bad" ? "#F2555A" : g.zone[0] === "warn" ? "#F5A623" : "#2BD96B";
   svgEl.innerHTML = `${arcs}${ticksSvg}
     <line x1="${tail.x.toFixed(1)}" y1="${tail.y.toFixed(1)}" x2="${tip.x.toFixed(1)}" y2="${tip.y.toFixed(1)}" stroke="${needleCol}" stroke-width="4" stroke-linecap="round"/>
     <circle class="speedo-hub" cx="${cx}" cy="${cy}" r="8"/>
-    <text class="speedo-value" x="${cx}" y="${cy + 36}">${g.valueText}</text>
-    <text class="speedo-unit" x="${cx}" y="${cy + 52}">${g.unitText}</text>`;
+    <text class="speedo-value" x="${cx}" y="${cy + 43}">${g.valueText}</text>
+    <text class="speedo-unit" x="${cx}" y="${cy + 60}">${g.unitText}</text>`;
 }
 
 // İkisi yarısının gauge'ı — single tab ile AYNI computeGaugeSpec/drawGaugeSvg → Codex'te
@@ -1330,7 +1367,7 @@ function halfStructure(rep, isCodex, side) {
   const amPicker = [["live", "● Live"], ["1", "1m"], ["5", "5m"], ["15", "15m"]]
     .map(([v, l]) => `<button data-w="${v}"${v === aw ? ' class="active"' : ""}>${l}</button>`).join("");
   const recent = (rep.recent_turns || []).filter(t => !String(t.model || "").startsWith("<")).slice(0, 6);
-  const recRows = recent.length ? recent.map(t => `<div class="cvr-row"><span class="cvr-when dim">${ago(t.timestamp)}</span><span class="cvr-proj" title="${esc(t.project_dir || t.project_label || "")}"><span class="cvr-projname">${esc(t.chat || t.project_label || "?")}</span>${deviceBadge(t.device)}</span><span class="cvr-model ${modelToFamily(t.model)}">${esc(modelDisplay(t.model))}</span><span class="cvr-tok num">${fmtInt(t.total_tokens || 0)}</span></div>`).join("") : `<div class="dim" style="padding:6px 0">no activity</div>`;
+  const recRows = recent.length ? recent.map(t => `<div class="cvr-row"><span class="cvr-when dim">${ago(t.timestamp)}</span><span class="cvr-proj" title="${esc(t.project_dir || t.project_label || "")}"><span class="cvr-projname">${esc(t.chat || t.project_label || "?")}</span>${deviceBadge(t.device)}</span><span class="cvr-model ${modelToFamily(t.model)}">${esc(modelDisplay(t.model))}</span><span class="cvr-tok num" title="${fmtInt(t.total_tokens || 0)}">${fmtCompact(t.total_tokens || 0)}</span></div>`).join("") : `<div class="dim" style="padding:6px 0">no activity</div>`;
   return `<div class="cv-head"><span class="cv-logo">${isCodex ? "⌬" : "◔"}</span><span class="cv-title">${isCodex ? "Codex" : "Claude Code"}</span><span class="cv-sub dim">${fmtInt(rep.record_count || 0)} records</span></div>
     <div class="cvb cv-herobox">
       <div class="cvb-trow"><span class="cvb-t dim">Burn rate · burning too fast?</span><span class="picker cv-picker">${picker}</span></div>
@@ -1413,7 +1450,8 @@ function renderHeroAside(rep, isCodex) {
   const fc = rep.forecast || {};
   const cw = rep.current_window || {};
   $("aside-title").firstChild.textContent = isCodex ? "Plan limit · wall " : "Local usage ";
-  $("aside-sub").textContent = isCodex ? "Codex Pro" : "Claude";
+  const limits = isCodex ? bmCodexLimits(rep) : null;
+  $("aside-sub").textContent = isCodex ? ("Codex " + limits.plan).trim() : "Claude";
 
   const bigPct = (pct, label, sub, resetSec) => {
     const c = sevClass(pct);
@@ -1427,12 +1465,9 @@ function renderHeroAside(rep, isCodex) {
 
   let body = "";
   if (isCodex) {
-    // Real Codex rate limit — the actual wall. NET: "% of weekly Codex limit".
-    const rl = rep.codex_rate_limits || {};
-    const dev = rl.mac || Object.values(rl)[0] || {};
-    const wk = dev.secondary || {}, h5 = dev.primary || {};
-    body += bigPct(wk.used_percent || 0, "weekly Codex limit", "used this week", wk.resets_at);
-    body += bigPct(h5.used_percent || 0, "5-hour limit", "used in the last 5 hours", h5.resets_at);
+    // The real account limit, only the windows Codex logged: a missing one read "0% used".
+    body += limits.windows.map(w => bigPct(w.pct, w.label, w.sub, w.resetsAt)).join("")
+      || `<div class="dim" style="font-size:12px;line-height:1.5;margin-bottom:14px">Codex hasn't logged a plan limit yet. It appears after your next Codex turn.</div>`;
   } else {
     // Claude: Anthropic exposes NO account limit/quota → we deliberately do NOT
     // show any "% of limit" gauge (it would be fabricated). Honest local usage
@@ -1450,11 +1485,11 @@ function renderHeroAside(rep, isCodex) {
     body += stale ? bigFact("…", "this 5-hour block", "updating…") : bigFact("~" + fmtMoney0(used), "this 5-hour block",
       (cw.active ? "open now" : "block closed")
       + (rate ? ` · ~${fmtMoney(rate)}/hr` : "")
-      + (p90 ? ` · your heaviest block ~${fmtMoney0(p90)}` : ""));
+      + (p90 ? ` · a heavy one for you ~${fmtMoney0(p90)}` : ""));
     body += partial ? bigFact("…", "this week (7 days)", "after your history loads")
       : stale ? bigFact("…", "this week (7 days)", "updating…")
       : bigFact("~" + fmtMoney0(wc.rolling_7d_cost || 0), "this week (7 days)",
-        wc.historical_7d_p95 ? `your heaviest week ~${fmtMoney0(wc.historical_7d_p95)}` : "local total");
+        wc.historical_7d_p95 ? `a heavy week for you ~${fmtMoney0(wc.historical_7d_p95)}` : "local total");
     body += `<div class="dim" style="font-size:10.5px;line-height:1.45;margin:-4px 0 14px;color:var(--text-4)">Anthropic exposes no account limit/quota — these are local usage only (est. $).</div>`;
   }
 
@@ -1482,6 +1517,8 @@ function renderKPIs(rep, isCodex) {
   const todayIso = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
   const todayE = daily.find(d => d.date === todayIso) || {};
   const est = isCodex ? " (est.)" : "";
+  const span = isCodex ? "last 90 days" : "all-time";   // Codex chats untouched for 90 days aren't read
+  document.querySelectorAll(".bm-span").forEach(e => { e.textContent = isCodex ? "last 90 days" : "lifetime"; });
   // Burn rate KPI = the SAME window the gauge shows (the picker), not a fixed 2h — else the
   // card and the gauge disagree on one screen. scope=all → bmScopedRep has no
   // burn_rates_by_hours but burn_rate_per_hour_recent is already the picker-window aggregate.
@@ -1492,9 +1529,9 @@ function renderKPIs(rep, isCodex) {
   const kpis = [
     { l: "Spent today", v: "~" + fmtMoney(fc.today?.so_far ?? 0), s: todayE.messages != null ? `${fmtInt(todayE.messages)} API calls` : (rep.__scopeLabel || ""), spark: daily.slice(-14).map(d => d.cost_usd || 0) },
     { l: "Burn rate", v: "~" + fmtMoney(burn), unit: "/hr", s: `avg over last ${bwin}` + est, spark: null },
-    { l: "Cache savings", v: "~" + fmtMoney0(ce.usd_saved || 0), s: `~${Math.round((ce.discount_pct || 0) * 100)}% cheaper than no-cache · all-time est.`, spark: null },
+    { l: "Cache savings", v: "~" + fmtMoney0(ce.usd_saved || 0), s: `~${Math.round((ce.discount_pct || 0) * 100)}% off by caching · ${span}`, spark: null },
     // no spark: it duplicated "Spent today"'s daily series pixel-for-pixel (visual noise)
-    { l: "Total spent", v: "~" + fmtMoney0(t.cost_usd || 0), s: `${fmtCompact(t.total_tokens || 0)} tokens · all-time${est}`, spark: null },
+    { l: "Total spent", v: "~" + fmtMoney0(t.cost_usd || 0), s: `${fmtCompact(t.total_tokens || 0)} tokens · ${span}`, spark: null },
   ];
   if (window.__bmPartial) {   // a quick last-24h report: all-time figures would read as wrong
     for (const k of kpis.slice(2)) { k.v = "…"; k.s = "after your history loads"; }
@@ -1527,7 +1564,7 @@ function renderEfficiency(rep, isCodex) {
 
   const ph = fe.per_active_hour || {}, pd = fe.per_active_day || {}, pc = fe.per_commit || {},
         pt = fe.per_turn || {}, ch = fe.cache_hit_rate || {};
-  const est = isCodex ? " (notional)" : " (est.)";
+  const est = " (est.)";
   let html = "";
   if (ph.you != null) html += row("Cost per hour",
     "~" + fmtMoney(ph.you) + "/hr" + est, `your typical $${ph.band_normal_low}–${ph.band_normal_high}/hr range · ${ph.hours_per_active_day}h/day · active hours from 5m buckets`,
@@ -1539,7 +1576,7 @@ function renderEfficiency(rep, isCodex) {
     "~" + fmtMoney(pc.you_median) + est, `${pc.matched_commits} commits matched · median/commit · no account data → no comparison`,
     pc.verdict_label || "", pc.verdict_kind);
   if (pt.you != null) html += row("Cost per turn",
-    "~" + fmtMoney(pt.you) + est, `community estimate ~$${pt.baseline_low}–$${pt.baseline_high}/turn (no published norm) · ${fmtInt(pt.turns)} turns · all-time avg`,
+    "~" + fmtMoney(pt.you) + est, `community estimate ~$${pt.baseline_low}–$${pt.baseline_high}/turn (no published norm) · ${fmtInt(pt.turns)} turns · ${isCodex ? "last 90 days" : "all-time"} avg`,
     pt.verdict_label || "", pt.verdict_kind);
   if (ch.you != null) html += row("Cache hit",
     fmtPct(ch.you), `target ≥${Math.round((ch.target_excellent || .85) * 100)}% excellent`,
@@ -1992,21 +2029,31 @@ function bmBrandColor(varName, fallback) {
   const v = getComputedStyle(document.documentElement).getPropertyValue(varName).trim();
   return v || fallback;
 }
-function bmModelColor(modelId, i) {
-  const fam = modelToFamily(modelId);
-  const claude = bmBrandColor("--brand-claude", "#D97757"), codex = bmBrandColor("--brand-codex", "#10A37F");
-  // Same family, distinguishable shades: step down alpha within the family hue (hex-alpha).
-  const shade = ["", "C8", "90", "58"][i % 4];
-  if (fam.startsWith("gpt")) return codex + shade;
-  if (["opus", "sonnet", "haiku", "fable"].includes(fam)) return claude + shade;
-  return ["#8A8F98", "#5E6AD2", "#E0A3FF", "#5BD6E0"][i % 4];    // unknown → neutrals
+// One hue per family, the one its pill has everywhere else, and a paler step for each further
+// version of it. One orange in four steps gave Opus 5.5 and Opus 5 the same color.
+const BM_FAMILY_HUE = { opus: "#C4A8F5", sonnet: "#7CC0FF", haiku: "#6FDC8C", fable: "#EF7FD0" };
+function bmModelColors(modelIds) {
+  const seen = {};
+  return modelIds.map((id) => {
+    const fam = modelToFamily(id), key = fam.startsWith("gpt") ? "gpt" : fam;
+    const step = seen[key] = (seen[key] ?? -1) + 1;
+    const hue = key === "gpt" ? bmBrandColor("--brand-codex", "#10A37F") : BM_FAMILY_HUE[key];
+    if (!hue) return ["#8A8F98", "#5E6AD2", "#E0A3FF", "#5BD6E0"][step % 4];    // unknown → neutrals
+    return hue + ["FF", "B4", "7D", "55", "38"][Math.min(step, 4)];
+  });
 }
 function renderModels(rep) {
-  const bmf = (rep.by_model_full || []).filter(m => !String(m.model_id || "").startsWith("<")).slice(0, 8);
+  const all = (rep.by_model_full || []).filter(m => !String(m.model_id || "").startsWith("<") && (m.cost_usd || 0) > 0);
+  // The ring and its total cover every model; the small ones share one slice.
+  const rest = all.length > 8 ? all.slice(7) : [];
+  const bmf = rest.length ? all.slice(0, 7) : all;
   const labels = bmf.map(m => modelDisplay(m.model_id));
   const data = bmf.map(m => m.cost_usd || 0);
+  const palette = bmModelColors(bmf.map(m => m.model_id));
+  if (rest.length) {
+    labels.push(`${rest.length} more models`); data.push(rest.reduce((a, m) => a + (m.cost_usd || 0), 0)); palette.push("#4A4E55");
+  }
   const total = data.reduce((a, b) => a + b, 0);
-  const palette = bmf.map((m, i) => bmModelColor(m.model_id, i));
   const ctx = $("chart-models");
   if (window.__charts.models) window.__charts.models.destroy();
   window.__charts.models = bmNewChart(ctx, {
@@ -2015,10 +2062,10 @@ function renderModels(rep) {
     options: { responsive: true, maintainAspectRatio: false, animation: false, cutout: "66%", plugins: { legend: { display: false }, tooltip: tooltipCfg() } }
   });
   $("models-total").textContent = fmtMoney0(total);
-  $("models-legend").innerHTML = bmf.map((m, i) =>
-    `<div class="bar-list-row"><span style="width:9px;height:9px;border-radius:2px;background:${palette[i % palette.length]};flex-shrink:0"></span>
-      <span class="nm" style="width:auto;flex:1;color:var(--text-2)">${esc(modelDisplay(m.model_id))}</span>
-      <span class="vl">${fmtMoney0(m.cost_usd)}</span></div>`).join("");
+  $("models-legend").innerHTML = labels.map((name, i) =>
+    `<div class="bar-list-row"><span style="width:9px;height:9px;border-radius:2px;background:${palette[i]};flex-shrink:0"></span>
+      <span class="nm" style="width:auto;flex:1;color:var(--text-2)">${esc(name)}</span>
+      <span class="vl">${fmtMoney0(data[i])}</span></div>`).join("");
 }
 
 // ---------- daily bars ----------
@@ -2096,7 +2143,7 @@ function renderProjects(rep) {
     return;
   }
   // this-device (local report) — original behavior
-  if (titleEl) titleEl.innerHTML = `Projects · lifetime <span class="sub">where your spend goes</span>`;
+  if (titleEl) titleEl.innerHTML = `Projects · <span class="bm-span">${window.__source === "codex" ? "last 90 days" : "lifetime"}</span> <span class="sub">where your spend goes</span>`;
   const ps = (rep.by_project || []).slice(0, 12);
   const max = Math.max(...ps.map((p) => p.cost_usd || 0), 1);
   if (!ps.length) { tb.innerHTML = `<tr><td colspan="3" class="empty">No data</td></tr>`; return; }
@@ -2170,7 +2217,7 @@ function renderChats(rep) {
     return `<tr>
       <td>${bmProjCell(s.project_dir, s.project_label, null, s.chat)}</td>
       <td class="chats-goal" title="${esc(s.intent || "")}">${esc(goal) || '<span class="dim">—</span>'}</td>
-      <td>${relTime(s.ended_at)}</td>
+      <td class="when">${relTime(s.ended_at)}</td>
       <td class="num">${bmDur(s.duration_seconds)}</td>
       <td>${models}</td>
       <td class="num">${fmtCompact(s.total_tokens || 0)}</td>
@@ -2202,7 +2249,7 @@ function renderCommits(rep) {
   const rows = ga.commits || [];
   if (!rows.length) { tb.innerHTML = `<tr><td colspan="5" class="empty">No commits matched yet (needs git repos in your projects)</td></tr>`; return; }
   tb.innerHTML = rows.slice(0, 20).map(c => `<tr>
-    <td>${relTime(c.timestamp)}</td>
+    <td class="when">${relTime(c.timestamp)}</td>
     <td><div class="commit-cell"><span class="commit-sha">${esc(c.sha || "")}</span> ${esc((c.message || "").slice(0, 70))}</div></td>
     <td>${esc(c.project_label || "")}</td>
     <td class="num">${fmtCompact(c.tokens || 0)}</td>
@@ -2271,12 +2318,12 @@ function renderRecent(rep) {
     const freeByCache = (t.cost_usd || 0) < 0.005 && (t.total_tokens || 0) > 0 && (t.cache_hit_rate == null || t.cache_hit_rate > 0.8);
     const costCell = freeByCache
       ? `<span class="pill-cached" title="~free — served almost entirely from cache">cached</span>`
-      : fmtMoney(t.cost_usd);
+      : fmtMoneyCell(t.cost_usd);
     return `<tr>
-      <td>${relTime(t.timestamp)}</td>
+      <td class="when">${relTime(t.timestamp)}</td>
       <td>${bmProjCell(t.project_dir, t.project_label, t.device, t.chat)}</td>
       <td><span class="pill ${fam}">${esc(modelDisplay(t.model))}</span></td>
-      <td class="num">${fmtInt(t.effective_tokens)}</td>
+      <td class="num" title="${fmtInt(t.effective_tokens)}">${fmtCompact(t.effective_tokens)}</td>
       <td class="num">${costCell}</td>
       <td class="num">${fmtPct(t.cache_hit_rate)}</td></tr>`;
   }).join("");
@@ -2480,8 +2527,7 @@ function initModularGrid() {
 function alertLevelOf(rep, isCodex) {
   // binding-constraint tehlike: 0 güvende · 2 uyarı · 3 kritik
   if (isCodex && rep.codex_rate_limits && Object.keys(rep.codex_rate_limits).length) {
-    const dev = rep.codex_rate_limits.mac || Object.values(rep.codex_rate_limits)[0] || {};
-    const bp = Math.max(dev.primary?.used_percent || 0, dev.secondary?.used_percent || 0);
+    const bp = Math.max(0, ...bmCodexLimits(rep).windows.map(w => w.pct));
     if (bp >= 95) return { level: 3, msg: `🔴 Codex limit ${Math.round(bp)}% — throttle VERY CLOSE` };
     if (bp >= 85) return { level: 2, msg: `🟠 Codex limit ${Math.round(bp)}% — approaching the wall` };
     return { level: 0, msg: "" };
@@ -2531,7 +2577,7 @@ function wireAlerts() {
 function applyZoom() {
   const phys = (window.innerWidth || 0) * (window.devicePixelRatio || 1);
   const z = phys >= 3400 ? 1.55 : phys >= 2400 ? 1.30 : phys >= 2000 ? 1.12 : 1;
-  try { document.body.style.zoom = z; } catch (e) {}
+  try { document.body.style.zoom = z; bmZoomVar(); } catch (e) {}
 }
 
 // ---------- section navigation (sidebar menu) ----------

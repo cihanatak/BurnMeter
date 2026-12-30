@@ -1,26 +1,26 @@
 """Pricing tables for Claude Code + OpenAI Codex models.
 
 Source of truth: official Anthropic + OpenAI pricing pages.
-RE-VERIFIED 2026-11-12 against platform.claude.com/docs/en/about-claude/pricing and
+RE-VERIFIED 2026-12-30 against platform.claude.com/docs/en/about-claude/pricing and
 developers.openai.com/api/docs/pricing (live fetch). Per 1M tokens
 (input / output / cache-read / cache-write-5m / cache-write-1h):
 - Fable 5.2 · Mythos 5.2   $8  / $40 / $0.20 / $10    / $16    ← cache read 0.025x input
 - Fable 5.1 · Mythos 5.1   $10 / $50 / $0.25 / $12.50 / $20    ← cache read 0.025x input
 - Fable 5 · Mythos 5       $10 / $50 / $1.00 / $12.50 / $20
-- Opus 5.5                 $4  / $20 / $0.20 / $5     / $8     ← cache read 0.05x input
+- Opus 5.6 · Opus 5.5      $4  / $20 / $0.20 / $5     / $8     ← cache read 0.05x input
 - Opus 5 / 4.5-4.8         $5  / $25 / $0.50 / $6.25  / $10
 - Opus 4 / 4.1             $15 / $75 / $1.50 / $18.75 / $30
-- Sonnet 5.5               $2  / $10 / $0.10 / $2.50  / $4     ← cache read 0.05x input
+- Sonnet 5.6 · Sonnet 5.5  $2  / $10 / $0.10 / $2.50  / $4     ← cache read 0.05x input
 - Sonnet 5                 $2  / $10 / $0.20 / $2.50  / $4
 - Sonnet 4.x / 3.x         $3  / $15 / $0.30 / $3.75  / $6
 - Haiku 5.5, prompt ≤100K  $0.10 / $0.50 / $0.01 / $0.125 / $0.20
 - Haiku 5.5, prompt >100K  $0.50 / $2.50 / $0.05 / $0.625 / $1
 - Haiku 4.5                $1  / $5  / $0.10 / $1.25  / $2
 - Haiku 3.5                $0.80 / $4 / $0.08 / $1    / $1.60
-- OpenAI (developers.openai.com/api/docs/pricing, 2026-11-12): every id listed there has its own
-  row below. Of the Codex ids only gpt-5.3-codex ($1.75/$14) is listed; any other id is
-  priced at the nearest row and flagged. o4-mini was NOT on that page (carried over).
-- Fast mode (`usage.speed == "fast"`, Opus 5.5 / 5 / 4.8 only): 2x every rate above.
+- OpenAI: one row per id of developers.openai.com/api/docs/pricing in `_OPENAI_ROWS` below,
+  with the long-prompt rates where the page has them: above 272,000 input tokens (cached
+  ones included) the WHOLE request bills at them. Any other id takes the nearest row, flagged.
+- Fast mode (`usage.speed == "fast"`, Fable 5.2 and Opus 5.6 / 5.5 / 5 / 4.8): 2x every rate above.
 
 WHY MODEL IDS ARE PARSED, NOT SUBSTRING-MATCHED (v0.3.5): v0.3.2 made prices
 version-aware but still matched versions by substring, so the "opus-5" rule also
@@ -55,11 +55,11 @@ from typing import Optional
 
 # Date the rates below were last checked against the providers' live pricing
 # pages. Surfaced in the report so a stale table is visible, not invisible.
-PRICES_VERIFIED_AT = "2026-11-12"
+PRICES_VERIFIED_AT = "2026-12-30"
 
 # Fast mode (`usage.speed == "fast"`) bills every token type at this multiple of the
-# model's standard rates: $8/$40 on Opus 5.5, $10/$50 on Opus 5 and Opus 4.8, with the
-# prompt-caching multipliers applied on top. Those three are the only fast models.
+# model's standard rates (Fable 5.2 $16/$80, Opus 5.6 and 5.5 $8/$40, Opus 5 $10/$50),
+# with the prompt-caching multipliers applied on top.
 FAST_MODE_MULTIPLIER = 2.0
 
 
@@ -201,123 +201,6 @@ PRICES: dict[str, ModelPrice] = {
         cache_write_5m_per_mtok=1.00,
         cache_write_1h_per_mtok=1.60,
     ),
-    # --- OpenAI / Codex --------------------------------------------------------
-    # Real OpenAI public API pricing. Cached input = 10% of input (90% off), like
-    # Claude. OpenAI has no explicit cache WRITE charge (automatic prompt cache,
-    # only reads are discounted) → cache_write_* = input rate (a no-op anyway
-    # because Codex records carry cache_creation = 0).
-    # --- OpenAI / Codex: one row per id on developers.openai.com/api/docs/pricing
-    # (standard tier, short context, checked 2026-11-12). OpenAI has no cache WRITE
-    # charge, so cache_write_* = input (a no-op: Codex records carry cache_creation = 0).
-    # "-" in the cached-input column (the *-pro models) means no cache discount, so
-    # cache reads bill at the input rate. o4-mini is not on that page; carried over.
-    # Display family stays one bucket per model, except every Codex id shares "gpt-5-codex".
-    "gpt-6-astra": ModelPrice(
-        family="gpt-6-astra", input_per_mtok=10.00, output_per_mtok=50.00,
-        cache_read_per_mtok=1.0, cache_write_5m_per_mtok=10.00, cache_write_1h_per_mtok=10.00,
-    ),
-    # GPT-6 family, standard tier, short context (<=272K). Prompts over 272K pay about
-    # 2x input / 1.5x output on the page; that long-context tier is not modelled.
-    "gpt-6.1-sol": ModelPrice(
-        family="gpt-6.1-sol", input_per_mtok=2.00, output_per_mtok=10.00,
-        cache_read_per_mtok=0.1, cache_write_5m_per_mtok=2.00, cache_write_1h_per_mtok=2.00,
-    ),
-    "gpt-6.1-terra": ModelPrice(
-        family="gpt-6.1-terra", input_per_mtok=1.00, output_per_mtok=5.00,
-        cache_read_per_mtok=0.05, cache_write_5m_per_mtok=1.00, cache_write_1h_per_mtok=1.00,
-    ),
-    "gpt-6-sol": ModelPrice(
-        family="gpt-6-sol", input_per_mtok=2.00, output_per_mtok=10.00,
-        cache_read_per_mtok=0.2, cache_write_5m_per_mtok=2.00, cache_write_1h_per_mtok=2.00,
-    ),
-    "gpt-6-luna": ModelPrice(
-        family="gpt-6-luna", input_per_mtok=0.10, output_per_mtok=0.50,
-        cache_read_per_mtok=0.01, cache_write_5m_per_mtok=0.10, cache_write_1h_per_mtok=0.10,
-    ),
-    "gpt-6-cyber": ModelPrice(
-        family="gpt-6-cyber", input_per_mtok=20.00, output_per_mtok=100.00,
-        cache_read_per_mtok=2.0, cache_write_5m_per_mtok=20.00, cache_write_1h_per_mtok=20.00,
-    ),
-    "gpt-6-rosalind": ModelPrice(
-        family="gpt-6-rosalind", input_per_mtok=15.00, output_per_mtok=75.00,
-        cache_read_per_mtok=1.5, cache_write_5m_per_mtok=15.00, cache_write_1h_per_mtok=15.00,
-    ),
-    "gpt-6-astra-law": ModelPrice(
-        family="gpt-6-astra-law", input_per_mtok=10.00, output_per_mtok=50.00,
-        cache_read_per_mtok=1.0, cache_write_5m_per_mtok=10.00, cache_write_1h_per_mtok=10.00,
-    ),
-    "gpt-5.6-sol": ModelPrice(
-        family="gpt-5.6-sol", input_per_mtok=4.00, output_per_mtok=20.00,
-        cache_read_per_mtok=0.4, cache_write_5m_per_mtok=4.00, cache_write_1h_per_mtok=4.00,
-    ),
-    "gpt-5.6-terra": ModelPrice(
-        family="gpt-5.6-terra", input_per_mtok=2.00, output_per_mtok=12.00,
-        cache_read_per_mtok=0.2, cache_write_5m_per_mtok=2.00, cache_write_1h_per_mtok=2.00,
-    ),
-    "gpt-5.6-luna": ModelPrice(
-        family="gpt-5.6-luna", input_per_mtok=0.20, output_per_mtok=1.20,
-        cache_read_per_mtok=0.02, cache_write_5m_per_mtok=0.20, cache_write_1h_per_mtok=0.20,
-    ),
-    "gpt-5.5-pro": ModelPrice(
-        family="gpt-5.5-pro", input_per_mtok=30.00, output_per_mtok=180.00,
-        cache_read_per_mtok=30.00, cache_write_5m_per_mtok=30.00, cache_write_1h_per_mtok=30.00,
-    ),
-    "gpt-5.5": ModelPrice(
-        family="gpt-5.5", input_per_mtok=5.00, output_per_mtok=30.00,
-        cache_read_per_mtok=0.5, cache_write_5m_per_mtok=5.00, cache_write_1h_per_mtok=5.00,
-    ),
-    "gpt-5.4-pro": ModelPrice(
-        family="gpt-5.4-pro", input_per_mtok=30.00, output_per_mtok=180.00,
-        cache_read_per_mtok=30.00, cache_write_5m_per_mtok=30.00, cache_write_1h_per_mtok=30.00,
-    ),
-    "gpt-5.4": ModelPrice(
-        family="gpt-5.4", input_per_mtok=2.50, output_per_mtok=15.00,
-        cache_read_per_mtok=0.25, cache_write_5m_per_mtok=2.50, cache_write_1h_per_mtok=2.50,
-    ),
-    "gpt-5.4-mini": ModelPrice(
-        family="gpt-5.4-mini", input_per_mtok=0.75, output_per_mtok=4.50,
-        cache_read_per_mtok=0.075, cache_write_5m_per_mtok=0.75, cache_write_1h_per_mtok=0.75,
-    ),
-    "gpt-5.4-nano": ModelPrice(
-        family="gpt-5.4-nano", input_per_mtok=0.20, output_per_mtok=1.25,
-        cache_read_per_mtok=0.02, cache_write_5m_per_mtok=0.20, cache_write_1h_per_mtok=0.20,
-    ),
-    "gpt-5.3-codex": ModelPrice(
-        family="gpt-5-codex", input_per_mtok=1.75, output_per_mtok=14.00,
-        cache_read_per_mtok=0.175, cache_write_5m_per_mtok=1.75, cache_write_1h_per_mtok=1.75,
-    ),
-    "gpt-5.2-pro": ModelPrice(
-        family="gpt-5.2-pro", input_per_mtok=21.00, output_per_mtok=168.00,
-        cache_read_per_mtok=21.00, cache_write_5m_per_mtok=21.00, cache_write_1h_per_mtok=21.00,
-    ),
-    "gpt-5.2": ModelPrice(
-        family="gpt-5.2", input_per_mtok=1.75, output_per_mtok=14.00,
-        cache_read_per_mtok=0.175, cache_write_5m_per_mtok=1.75, cache_write_1h_per_mtok=1.75,
-    ),
-    "gpt-5.1": ModelPrice(
-        family="gpt-5.1", input_per_mtok=1.25, output_per_mtok=10.00,
-        cache_read_per_mtok=0.125, cache_write_5m_per_mtok=1.25, cache_write_1h_per_mtok=1.25,
-    ),
-    "gpt-5-pro": ModelPrice(
-        family="gpt-5-pro", input_per_mtok=15.00, output_per_mtok=120.00,
-        cache_read_per_mtok=15.00, cache_write_5m_per_mtok=15.00, cache_write_1h_per_mtok=15.00,
-    ),
-    "gpt-5": ModelPrice(
-        family="gpt-5", input_per_mtok=1.25, output_per_mtok=10.00,
-        cache_read_per_mtok=0.125, cache_write_5m_per_mtok=1.25, cache_write_1h_per_mtok=1.25,
-    ),
-    "gpt-5-mini": ModelPrice(
-        family="gpt-5-mini", input_per_mtok=0.25, output_per_mtok=2.00,
-        cache_read_per_mtok=0.025, cache_write_5m_per_mtok=0.25, cache_write_1h_per_mtok=0.25,
-    ),
-    "gpt-5-nano": ModelPrice(
-        family="gpt-5-nano", input_per_mtok=0.05, output_per_mtok=0.40,
-        cache_read_per_mtok=0.005, cache_write_5m_per_mtok=0.05, cache_write_1h_per_mtok=0.05,
-    ),
-    "o4-mini": ModelPrice(
-        family="o4-mini", input_per_mtok=1.10, output_per_mtok=4.40,
-        cache_read_per_mtok=0.275, cache_write_5m_per_mtok=1.10, cache_write_1h_per_mtok=1.10,
-    ),
     "unknown": ModelPrice(
         family="unknown",
         input_per_mtok=0.0,
@@ -328,11 +211,97 @@ PRICES: dict[str, ModelPrice] = {
     ),
 }
 
+# --- OpenAI / Codex ------------------------------------------------------------------
+# One row per id on developers.openai.com/api/docs/pricing, standard tier, $ per 1M tokens:
+#   id: (input, cached input, output)  or  (…, (long input, long cached, long output)).
+# The long rates bill every token of a request whose prompt (cached part included) is over
+# OPENAI_LONG_PROMPT_OVER. Until 0.3.10 they were not modelled: a Codex chat on a 1M-token
+# model spends most of its calls up there, so its cost was wrong in both directions.
+# None for cached input = the page lists no cache discount (the *-pro models).
+# Not on the page any more, kept for old logs: gpt-5, gpt-5-pro, gpt-5-mini, gpt-5-nano, o4-mini.
+OPENAI_LONG_PROMPT_OVER = 272_000
+_ASTRA_63 = (8.00, 0.40, 40.00, (16.00, 0.80, 60.00))        # 6.3 and 6.2
+_ASTRA_60 = (10.00, 1.00, 50.00, (20.00, 2.00, 75.00))
+_SOL_62 = (2.00, 0.10, 10.00, (4.00, 0.20, 15.00))           # 6.2 and 6.1
+_TERRA_61 = (1.00, 0.05, 5.00, (2.00, 0.10, 7.50))
+_LUNA_60 = (0.10, 0.01, 0.50, (0.20, 0.02, 0.75))
+_OPENAI_ROWS: dict[str, tuple] = {
+    "gpt-6.3-astra": _ASTRA_63,
+    "gpt-6.3-astra-law": _ASTRA_63,
+    "gpt-6.3-astra-healthcare": _ASTRA_63,
+    "gpt-6.2-astra": _ASTRA_63,
+    "gpt-6.2-astra-law": _ASTRA_63,
+    "gpt-6.2-astra-healthcare": _ASTRA_63,
+    "gpt-6-astra": _ASTRA_60,
+    "gpt-6-astra-law": _ASTRA_60,
+    "gpt-6-astra-healthcare": _ASTRA_60,
+    "gpt-6.2-sol": _SOL_62,
+    "gpt-6.2-sol-healthcare": _SOL_62,
+    "gpt-6.1-sol": _SOL_62,
+    "gpt-6.1-sol-healthcare": _SOL_62,
+    "gpt-6-sol": (2.00, 0.20, 10.00, (4.00, 0.40, 15.00)),
+    "gpt-6.1-terra": _TERRA_61,
+    "gpt-6.1-terra-healthcare": _TERRA_61,
+    "gpt-6-luna": _LUNA_60,
+    "gpt-6-luna-healthcare": _LUNA_60,
+    "gpt-6.2-cyber": (40.00, 2.00, 200.00, (80.00, 4.00, 300.00)),
+    "gpt-6-cyber": (20.00, 2.00, 100.00, (40.00, 4.00, 150.00)),
+    "gpt-6-rosalind": (10.00, 1.00, 50.00, (20.00, 2.00, 75.00)),
+    "gpt-rosalind-research": (5.00, 0.50, 25.00),
+    "gpt-rosalind-discovery": (5.00, 0.50, 25.00),
+    "gpt-5.6-sol": (5.00, 0.50, 30.00, (10.00, 1.00, 45.00)),
+    "gpt-5.6-terra": (2.00, 0.20, 12.00, (4.00, 0.40, 18.00)),
+    "gpt-5.6-luna": (0.20, 0.02, 1.20, (0.40, 0.04, 1.80)),
+    "gpt-5.6-cyber": (12.50, 1.25, 75.00),
+    "gpt-5.5-pro": (30.00, None, 180.00, (60.00, None, 270.00)),
+    "gpt-5.5": (5.00, 0.50, 30.00, (10.00, 1.00, 45.00)),
+    "gpt-5.5-cyber-preview": (12.50, 1.25, 75.00),
+    "gpt-5.4-pro": (30.00, None, 180.00, (60.00, None, 270.00)),
+    "gpt-5.4": (2.50, 0.25, 15.00, (5.00, 0.50, 22.50)),
+    "gpt-5.4-mini": (0.75, 0.075, 4.50),
+    "gpt-5.4-nano": (0.20, 0.02, 1.25),
+    "gpt-5.3-codex": (1.75, 0.175, 14.00),
+    "gpt-5.2-pro": (21.00, None, 168.00),
+    "gpt-5.2": (1.75, 0.175, 14.00),
+    "gpt-5.1": (1.25, 0.125, 10.00),
+    "gpt-5-search-api": (1.25, 0.125, 10.00),
+    "gpt-5-pro": (15.00, None, 120.00),
+    "gpt-5": (1.25, 0.125, 10.00),
+    "gpt-5-mini": (0.25, 0.025, 2.00),
+    "gpt-5-nano": (0.05, 0.005, 0.40),
+    "gpt-4.1": (2.00, 0.50, 8.00),
+    "gpt-4.1-mini": (0.40, 0.10, 1.60),
+    "gpt-4o": (2.50, 1.25, 10.00),
+    "gpt-4o-mini": (0.15, 0.075, 0.60),
+    "o4-mini": (1.10, 0.275, 4.40),
+}
+# Display family = the id itself, except that every Codex id shares one "gpt-5-codex" row.
+_OPENAI_FAMILY = {"gpt-5.3-codex": "gpt-5-codex"}
+
+
+def _openai_price(family: str, rates: tuple) -> ModelPrice:
+    """A row of _OPENAI_ROWS as a ModelPrice. The page also sells explicit cache WRITES
+    (1.25x input for 30 minutes on GPT-5.6 and GPT-6), but Codex logs none
+    (cache_write_input_tokens is 0 in every call), so writes stay at the input rate."""
+    inp, cached, out = rates[:3]
+    long = rates[3] if len(rates) > 3 else None
+    return ModelPrice(
+        family=family, input_per_mtok=inp, output_per_mtok=out,
+        cache_read_per_mtok=inp if cached is None else cached,
+        cache_write_5m_per_mtok=inp, cache_write_1h_per_mtok=inp,
+        long_prompt_over=OPENAI_LONG_PROMPT_OVER if long else 0,
+        long=_openai_price(family, long) if long else None,
+    )
+
+
+PRICES.update({_id: _openai_price(_OPENAI_FAMILY.get(_id, _id), _r) for _id, _r in _OPENAI_ROWS.items()})
+
 # Exact Claude versions: (family, major, minor) → tier. Mythos ids share Fable's rows.
 _CLAUDE_VERSIONS: dict[tuple[str, int, int], str] = {
     ("fable", 5, 2): "fable-5-2",
     ("fable", 5, 1): "fable-5-1",
     ("fable", 5, 0): "fable-5",
+    ("opus", 5, 6): "opus-5-5",       # same rates as 5.5
     ("opus", 5, 5): "opus-5-5",
     ("opus", 5, 0): "opus",
     ("opus", 4, 8): "opus",
@@ -342,6 +311,7 @@ _CLAUDE_VERSIONS: dict[tuple[str, int, int], str] = {
     ("opus", 4, 1): "opus-legacy",
     ("opus", 4, 0): "opus-legacy",
     ("opus", 3, 0): "opus-legacy",
+    ("sonnet", 5, 6): "sonnet-5-5",   # same rates as 5.5
     ("sonnet", 5, 5): "sonnet-5-5",
     ("sonnet", 5, 0): "sonnet-5",
     ("sonnet", 4, 6): "sonnet-legacy",
@@ -430,7 +400,7 @@ def resolve_price(model: Optional[str]) -> tuple[str, bool]:
 
 
 _OPENAI_DATE = re.compile(r"-\d{4}-\d{2}-\d{2}$")
-_OPENAI_IDS = frozenset(k for k in PRICES if k.startswith(("gpt-", "o4-")))
+_OPENAI_IDS = frozenset(_OPENAI_ROWS)
 
 
 def _openai_nearest(m: str) -> str:
@@ -448,13 +418,15 @@ def _openai_nearest(m: str) -> str:
         return "gpt-5.5-pro"
     ver = re.match(r"gpt-(\d+)", m)
     if ver and int(ver.group(1)) >= 6:
-        # A point release of a named tier that is not listed yet (gpt-6.2-sol) is priced
-        # like the newest listed row of that tier. Sol is the Codex default; falling back
-        # to the flagship (astra) would show five times the real cost.
-        for tier, row in (("sol", "gpt-6.1-sol"), ("terra", "gpt-6.1-terra"), ("luna", "gpt-6-luna")):
+        # A point release of a named tier that is not listed yet (gpt-6.4-sol) is priced
+        # like the newest listed row of that tier: a new release is far likelier to carry
+        # its predecessor's price than the first one's. gpt-6.3-astra was billed at
+        # gpt-6-astra's rates in 0.3.9, cache reads at 2.5 times the real price.
+        for tier, row in (("sol", "gpt-6.2-sol"), ("terra", "gpt-6.1-terra"), ("luna", "gpt-6-luna"),
+                          ("cyber", "gpt-6.2-cyber")):
             if re.search(rf"(?:^|-){tier}(?:-|$)", m):
                 return row
-        return "gpt-6-astra"
+        return "gpt-6.3-astra"
     if m.startswith("gpt-5.6"):
         return "gpt-5.6-sol"          # unnamed 5.6 tier → priciest of the three
     return "gpt-5.5"                  # unknown GPT version → flagship tier
@@ -487,7 +459,7 @@ def is_price_estimated(model: Optional[str]) -> bool:
 
 
 def _tier(p: ModelPrice, prompt_tokens: int) -> ModelPrice:
-    """The rates a request of this prompt length pays (Haiku 5.5 doubles past 100K)."""
+    """The rates a request of this prompt length pays (Haiku 5.5 past 100K tokens, GPT-5.4 to GPT-6 past 272K)."""
     return p.long if p.long is not None and prompt_tokens > p.long_prompt_over else p
 
 
@@ -516,7 +488,7 @@ def estimate_cost_usd(
     ignoring the split under-reports real spend by a wide margin. Records from
     before the log format carried the split pass 0 and bill at 5m, as they did.
 
-    `speed="fast"` (fast mode) doubles every rate. Prompt-length tiers (Haiku 5.5)
+    `speed="fast"` (fast mode) doubles every rate. Prompt-length tiers (Haiku 5.5, GPT-6)
     are decided per call, so pass ONE request's tokens here, never a sum.
 
     Returns 0.0 for unknown models (we still track tokens elsewhere).

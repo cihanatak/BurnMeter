@@ -898,15 +898,21 @@ def attribute_to_commits(
           "projects_scanned": int,
         }
     """
-    # Group records by project_dir, sort by time.
+    cap = timedelta(hours=max_attribution_hours)
+    # Group records by project_dir, sort by time. A record older than the oldest commit
+    # asked for, minus the look-back, belongs to no commit: leaving those out also leaves
+    # out every folder not worked in lately (a day of slack for clocks and time zones).
+    floor = datetime.now(timezone.utc) - timedelta(days=since_days + 1) - cap
     by_project: dict[str, list[UsageRecord]] = defaultdict(list)
     for r in records:
-        if r.project_dir and r.timestamp:
+        if r.project_dir and r.timestamp and r.timestamp >= floor:
             by_project[r.project_dir].append(r)
 
-    cap = timedelta(hours=max_attribution_hours)
     matched: list[dict] = []
     projects_scanned = 0
+    # One `git log` per repository: many project folders sit in the same one, and a long
+    # history ran git 374 times in every build (40 s of it on the maker's PC).
+    logs: dict[Path, list[dict]] = {}
 
     for project_dir, project_records in by_project.items():
         p = Path(project_dir)
@@ -919,12 +925,13 @@ def attribute_to_commits(
         if git_root is None:
             continue
 
-        commits = _git_log(git_root, since_days)
+        if git_root not in logs:
+            logs[git_root] = sorted(_git_log(git_root, since_days), key=lambda c: c["timestamp"])
+        commits = logs[git_root]
         if not commits:
             continue
         projects_scanned += 1
 
-        commits.sort(key=lambda c: c["timestamp"])
         project_records.sort(key=lambda r: r.timestamp)
 
         # For each commit, gather records in (prev_commit, commit_time]

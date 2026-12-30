@@ -53,7 +53,7 @@ class _Worker:
         self.calls = []
         self.progress = progress
 
-    def __call__(self, overrides=None, progress_path=None, timeout=1200):
+    def __call__(self, overrides=None, progress_path=None, timeout=1200, low_priority=False):
         self.calls.append(overrides)
         if overrides:                                   # the quick report of the last day
             self.quick_go.wait(10)
@@ -231,7 +231,7 @@ def test_the_codex_read_counts_its_files_and_bytes(tmp_path, monkeypatch):
 # once (_meta.stale) until the fresh one is in.
 
 def _snapshot_worker(go=None):
-    def run(overrides=None, progress_path=None, timeout=1200):
+    def run(overrides=None, progress_path=None, timeout=1200, low_priority=False):
         if go is not None:
             go.wait(10)
         return {"by_session": [{"session_id": "s1"}], "record_count": 7, "_meta": {"source": "claude"}}

@@ -13,9 +13,11 @@ from pathlib import Path
 
 import burnmeter.codex_parser as _codex
 import burnmeter.parser as _claude
+import burnmeter.window as _window
 
 _CACHE_DIR = Path(tempfile.mkdtemp(prefix="burnmeter-test-caches-"))
 _claude._CLAUDE_CACHE_PATH = _CACHE_DIR / "claude_cache.json"
 _codex._CACHE_PATH = _CACHE_DIR / "codex_cache.json"
 _codex._OLD_CACHE_PATH = _CACHE_DIR / "codex_old_cache.json"
+_window._EVENTS_LOG = _CACHE_DIR / "window_events.log"   # not the user's own diagnostics
 atexit.register(shutil.rmtree, _CACHE_DIR, True)

@@ -159,7 +159,7 @@
         <section class="card col-6" data-card="recent">
           <div class="card-title">Recent activity · one row per prompt <span class="sub" id="recent-sub">tokens, weighted by cost</span></div>
           <div class="scroll"><table class="tbl" id="recent-tbl">
-            <thead><tr><th>when</th><th>project</th><th>model</th><th class="num">tokens</th><th class="num">$ (est.)</th><th class="num">cache hit</th></tr></thead>
+            <thead><tr><th>when</th><th>project</th><th>model</th><th class="num">tokens</th><th class="num">$ (est.)</th><th class="num" title="input served from the prompt cache">cache</th></tr></thead>
             <tbody></tbody></table></div>
         </section>
 
@@ -190,7 +190,7 @@
       <!-- ===== PROJECTS ===== -->
       <div class="section" data-section="projects">
         <section class="card col-12" data-card="projects">
-          <div class="card-title" id="projects-title">Projects · lifetime <span class="sub">where your spend goes</span></div>
+          <div class="card-title" id="projects-title">Projects · <span class="bm-span">lifetime</span> <span class="sub">where your spend goes</span></div>
           <div class="scroll"><table class="tbl" id="projects-tbl">
             <thead><tr><th>project</th><th class="num">tokens</th><th class="num">$ (est.)</th></tr></thead>
             <tbody></tbody></table></div>
@@ -211,13 +211,13 @@
           <div id="eff-body"></div>
         </section>
         <section class="card col-4" data-card="cache">
-          <div class="card-title">Cache efficiency <span class="sub">how much input was reused from cache — higher saves money (all-time)</span></div>
+          <div class="card-title">Cache efficiency <span class="sub">how much input was reused from cache — higher saves money (<span class="bm-span">lifetime</span>)</span></div>
           <div id="cache-body"></div>
         </section>
 
         <section class="card col-8" data-card="trend">
           <div class="card-title">
-            Burn rate trend · <span class="sub" id="trend-unit">$/hr</span>
+            Burn rate trend <span class="sub" id="trend-unit">$/hr</span>
             <span class="picker" id="trend-picker">
               <button data-tf="1">1h</button><button data-tf="4">4h</button>
               <button data-tf="6">6h</button><button data-tf="12">12h</button>
@@ -235,7 +235,7 @@
           <div class="chart-wrap tall"><canvas id="chart-trend"></canvas></div>
         </section>
         <section class="card col-4" data-card="models">
-          <div class="card-title">Model split <span class="sub">lifetime $ (est.)</span></div>
+          <div class="card-title">Model split <span class="sub"><span class="bm-span">lifetime</span> $ (est.)</span></div>
           <div class="donut-wrap"><canvas id="chart-models"></canvas>
             <div class="donut-center"><div class="v" id="models-total">—</div><div class="l">total</div></div>
           </div>
@@ -247,7 +247,7 @@
           <div class="chart-wrap"><canvas id="chart-daily"></canvas></div>
         </section>
         <section class="card col-5" data-card="model-table">
-          <div class="card-title">Models · lifetime <span class="sub">each model at its actual rate</span></div>
+          <div class="card-title">Models · <span class="bm-span">lifetime</span> <span class="sub">each model at its actual rate</span></div>
           <div class="scroll"><table class="tbl" id="modeltbl">
             <thead><tr><th>model</th><th class="num">prompts</th><th class="num">tokens</th><th class="num">$</th></tr></thead>
             <tbody></tbody></table></div>
@@ -260,7 +260,7 @@
         </section>
 
         <section class="card col-12" data-card="tools">
-          <div class="card-title">Tool usage · lifetime <span class="sub" id="tools-sub"></span></div>
+          <div class="card-title">Tool usage · <span class="bm-span">lifetime</span> <span class="sub" id="tools-sub"></span></div>
           <div id="tools-body"></div>
         </section>
 

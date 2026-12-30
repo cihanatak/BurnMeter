@@ -42,7 +42,8 @@ burnmeter
 `burnmeter` opens the dashboard in its own window. `burnmeter serve` opens it in
 your browser instead, at <http://127.0.0.1:7654>. The `[app]` extra adds the
 native window and tray icon (pywebview, pystray, Pillow); without it, Burnmeter
-has no third-party dependencies and uses your browser.
+uses your browser and needs only `backports.zstd` (to read compressed Codex logs;
+nothing at all on Python 3.14 or newer).
 
 If pip stops with `externally-managed-environment` (common with Homebrew's
 Python), install into a virtual environment, or use [pipx](https://pipx.pypa.io)
@@ -103,9 +104,9 @@ on x.com with the card's text and copies the picture for you to paste.
 ## The numbers are estimates, not your bill
 
 Burnmeter multiplies the tokens in your logs by each provider's public **API list
-prices** (last checked 2026-10-29; `PRICES_VERIFIED_AT` in
+prices** (last checked 2026-12-30; `PRICES_VERIFIED_AT` in
 [`burnmeter/pricing.py`](https://github.com/cihanatak/BurnMeter/blob/main/burnmeter/pricing.py)). That is what the same usage would
-cost through the API. If you're on a flat-fee plan such as Claude Pro/Max or
+cost through the API. If you're on a flat-fee plan such as Claude Pro/Max/Ultra or
 ChatGPT Plus/Pro, it is **not** what you pay. Use it to compare models, projects
 and days, and to see how hard you're leaning on your plan. Your provider's console
 is the source of truth for billing.
@@ -115,7 +116,7 @@ is the source of truth for billing.
 Burnmeter reads these files on your machine:
 
 - `~/.claude/projects/**/*.jsonl` (Claude Code)
-- `~/.codex/sessions/**/*.jsonl` (Codex, the last 90 days by default)
+- `~/.codex/sessions/**/*.jsonl` and `.jsonl.zst` (Codex, chats used in the last 90 days)
 - the Claude desktop app's local chat titles, if the app is installed
 - `git log` of your project folders, for per-commit cost
 
@@ -211,7 +212,7 @@ With `burnmeter serve` running you can also fetch
 
 ```
 ~/.claude/projects/**/*.jsonl  ─┐
-~/.codex/sessions/**/*.jsonl   ─┤→ parsers → normalized UsageRecord
+~/.codex/sessions/**/*.jsonl*  ─┤→ parsers → normalized UsageRecord
                                 │            ↓ (in a short-lived worker process)
                                 └──────────→ analytics → report JSON
                                                          ↓
