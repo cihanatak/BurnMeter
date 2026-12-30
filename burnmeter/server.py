@@ -24,6 +24,7 @@ from .parser import CLAUDE_PROJECTS_DIR, load_records
 from .codex_parser import CODEX_SESSIONS_DIR, load_codex_records
 from . import codex_parser as _codex_parser, parser as _parser
 from .analytics import build_report
+from .held_logs import HeldLogs
 
 
 if getattr(sys, "frozen", False):
@@ -62,7 +63,7 @@ class _Cache:
                  worker_config: Optional[dict] = None,
                  quick_config: Optional[dict] = None,
                  cache_file: Optional[Path] = None,
-                 snapshot_file: Optional[Path] = None):
+                 snapshot_file: Optional[Path] = None, held: Optional[HeldLogs] = None):
         self.projects_dir = projects_dir
         self.extra_roots = extra_roots or []
         self.ttl = ttl_seconds
@@ -96,6 +97,8 @@ class _Cache:
         self._stale = None            # (report, key) from the last run, until a build is in
         self._stale_loaded = False
         self._snap_saved = 0.0
+        # Logs a virus scanner holds up at every open, kept open here for the workers.
+        self.held = held
 
     def _load_snapshot(self):
         """The last run's report, marked stale. Only one this version built: another
@@ -142,7 +145,7 @@ class _Cache:
         writing the report to stdout crashed with OSError [Errno 22]."""
         import subprocess
         import tempfile
-        from ._proc import LOW_PRIORITY, NO_WINDOW
+        from ._proc import LOW_PRIORITY, NO_WINDOW, pass_handles
         # Frozen (PyInstaller) exe has no `python -m`: re-invoke the exe with a
         # `_worker` arg, which the frozen entry routes to burnmeter._worker.main().
         if getattr(sys, "frozen", False):
@@ -153,8 +156,10 @@ class _Cache:
         os.close(in_fd)
         out_fd, out_path = tempfile.mkstemp(suffix=".json", prefix="bm-wk-out-")
         os.close(out_fd)
+        handles, not_ready = self.held.for_worker() if self.held else ({}, [])
         try:
-            Path(in_path).write_text(json.dumps({**(self.worker_config or {}), **(overrides or {})}),
+            Path(in_path).write_text(json.dumps({**(self.worker_config or {}), **(overrides or {}),
+                                                 "held": {"handles": handles, "not_ready": not_ready}}),
                                      encoding="utf-8")
             env = dict(os.environ, BURNMETER_WORKER_IN=in_path,
                        BURNMETER_WORKER_OUT=out_path, PYTHONUTF8="1",
@@ -165,11 +170,16 @@ class _Cache:
                 worker_argv, capture_output=True, text=True, timeout=timeout,
                 # NO_WINDOW: no cmd flash per rebuild
                 creationflags=NO_WINDOW | (LOW_PRIORITY if low_priority else 0), env=env,
+                **pass_handles(handles.values()),
             )
             if proc.returncode != 0:
                 sys.stderr.write(f"[burnmeter] worker rc={proc.returncode}: {(proc.stderr or '')[:300]}\n")
                 return None
-            return json.loads(Path(out_path).read_text(encoding="utf-8"))
+            report = json.loads(Path(out_path).read_text(encoding="utf-8"))
+            slow = (report.get("_meta") or {}).pop("slow_logs", None)
+            if self.held:
+                self.held.add(slow)
+            return report
         except (subprocess.TimeoutExpired, json.JSONDecodeError, OSError) as e:
             sys.stderr.write(f"[burnmeter] worker failed: {e}\n")
             return None
@@ -1292,6 +1302,7 @@ def setup_server(host: str = "127.0.0.1", port: int = 7654,
         quick_config={"since_hours": 24},
         cache_file=_parser._CLAUDE_CACHE_PATH,
         snapshot_file=_SNAPSHOT_DIR / "report-claude.json",
+        held=HeldLogs(_SNAPSHOT_DIR / "slow-logs-claude.json"),
     )
 
     # burnmeter — second source. Codex sessions are huge (16GB+); the build
@@ -1311,7 +1322,10 @@ def setup_server(host: str = "127.0.0.1", port: int = 7654,
         quick_config={"codex_since_days": 1},
         cache_file=_codex_parser._CACHE_PATH,
         snapshot_file=_SNAPSHOT_DIR / "report-codex.json",
+        held=HeldLogs(_SNAPSHOT_DIR / "slow-logs-codex.json"),
     )
+    for c in (cache, codex_cache):
+        c.held.start()
 
     if not projects_dir.exists():
         sys.stderr.write(

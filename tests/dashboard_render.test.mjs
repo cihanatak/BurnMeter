@@ -70,7 +70,7 @@ globalThis.location = windowStub.location;
 // Evaluate dashboard.js and capture the pure functions under test. Function declarations
 // are local to the wrapper; the appended assignment captures them out.
 const run = new Function(
-  code + "\n; globalThis.__BM = { bmScopedHalf, bmScopedRep, bmDeviceAgg, bmDeviceAggFresh, liveBurnRate, bmPathParts, bmProjCell, liveWhere, refresh, fetchT, renderPricingNote, modelDisplay, bmNewChart, renderOverviewFleet, renderDeviceBreakdown, renderCombinedFleet, bmDur, bmChatCost, computeGaugeSpec, drawGaugeSvg, bmOnlineState, bmSnapFresh, proSyncNote, proDevicesHtml, proNote, proNoteHtml, proSignedInHeader, renderChats, bmChatList, showWarming, shareStats, sharePlanLine, shareText, bmCodexLimits, resetIn, fmtMoneyCell, alertLevelOf };"
+  code + "\n; globalThis.__BM = { bmScopedHalf, bmScopedRep, bmDeviceAgg, bmDeviceAggFresh, liveBurnRate, bmPathParts, bmProjCell, liveWhere, refresh, fetchT, renderPricingNote, modelDisplay, bmNewChart, renderOverviewFleet, renderDeviceBreakdown, renderCombinedFleet, bmDur, bmChatCost, computeGaugeSpec, drawGaugeSvg, bmOnlineState, bmSnapFresh, proSyncNote, proDevicesHtml, proNote, proNoteHtml, proSignedInHeader, renderChats, bmChatList, showWarming, shareStats, sharePlanLine, shareText, bmCodexLimits, resetIn, fmtMoneyCell, alertLevelOf, bmWaitingNote, bmWaitingHint };"
 );
 run();
 const { bmScopedHalf, bmScopedRep, liveBurnRate, bmPathParts, bmProjCell, liveWhere } = globalThis.__BM;
@@ -751,6 +751,10 @@ passed += 1;
   assert.equal(resetIn(now + 47 * 3600 + 65), "47h 1m");
   assert.deepEqual([fmtMoneyCell(148.98), fmtMoneyCell(99.5), fmtMoneyCell(null)], ["$149", "$99.50", "$0.00"]);
   assert.ok(/rep\.__scopeLabel \? "90 days per device" : "last 90 days"/.test(code), "several devices: not one shared 90-day window");
+  const { bmWaitingNote, bmWaitingHint } = globalThis.__BM, w = (n) => ({ _meta: { waiting_logs: n } });
+  assert.deepEqual([bmWaitingNote(w(0)), bmWaitingNote({}), bmWaitingHint(w(0))], ["", "", ""]);
+  assert.deepEqual([bmWaitingNote(w(1)), bmWaitingNote(w(1), w(2))], [" · 1 chat catching up", " · 3 chats catching up"]);
+  assert.ok(/virus scanner/.test(bmWaitingHint(w(1))));
   const css = readFileSync(join(__dirname, "..", "burnmeter", "static", "dashboard.css"), "utf8");
   assert.equal((css.match(/100vh/g) || []).length, 1, "heights use --win-h: 100vh is wrong on a zoomed page");
   passed += 13;

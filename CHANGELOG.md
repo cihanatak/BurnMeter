@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.3.11] — 2026-12-31
+
+### Fixed
+- **A virus scanner no longer holds up every refresh.** Some scanners check a file when a
+  program opens it after a change, and the program has to wait. With Kaspersky one 121 MB
+  chat log took over 90 seconds each time, so every refresh waited that long while the chat
+  was in use. Burnmeter now opens such a log once and keeps it open: refreshes of that log
+  went from about 100 to 2 seconds. While it is being opened, that chat shows its last known
+  figures and the header says "1 chat catching up"; everything else is up to date. The first
+  time a slow log is found, one refresh still waits.
+
 ## [0.3.10] — 2026-12-30
 
 ### Fixed

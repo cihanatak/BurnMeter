@@ -103,7 +103,7 @@ def main() -> int:
         extra = [Path(p) for p in (cfg.get("codex_extra_roots") or [])]
         records, stats, intents = load_codex_records(
             root, extra_roots=extra, since_days=int(cfg.get("codex_since_days", 90)),
-            progress=progress)
+            progress=progress, held=cfg.get("held"))
         errors = []
     else:
         from datetime import datetime, timedelta, timezone
@@ -115,7 +115,7 @@ def main() -> int:
         since = (datetime.now(timezone.utc) - timedelta(hours=float(cfg["since_hours"]))
                  if cfg.get("since_hours") else None)
         records, stats, intents, errors = load_records(root, extra_roots=extra, since=since,
-                                                       progress=progress)
+                                                       progress=progress, held=cfg.get("held"))
 
     if progress:
         progress({"phase": "building"})
