@@ -750,6 +750,7 @@ passed += 1;
   assert.equal(resetIn(now + 150 * 3600 + 42 * 60 + 5), "6d 6h");
   assert.equal(resetIn(now + 47 * 3600 + 65), "47h 1m");
   assert.deepEqual([fmtMoneyCell(148.98), fmtMoneyCell(99.5), fmtMoneyCell(null)], ["$149", "$99.50", "$0.00"]);
+  assert.ok(/rep\.__scopeLabel \? "90 days per device" : "last 90 days"/.test(code), "several devices: not one shared 90-day window");
   const css = readFileSync(join(__dirname, "..", "burnmeter", "static", "dashboard.css"), "utf8");
   assert.equal((css.match(/100vh/g) || []).length, 1, "heights use --win-h: 100vh is wrong on a zoomed page");
   passed += 13;

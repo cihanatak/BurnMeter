@@ -1517,7 +1517,8 @@ function renderKPIs(rep, isCodex) {
   const todayIso = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
   const todayE = daily.find(d => d.date === todayIso) || {};
   const est = isCodex ? " (est.)" : "";
-  const span = isCodex ? "last 90 days" : "all-time";   // Codex chats untouched for 90 days aren't read
+  const span = !isCodex ? "all-time"   // Codex chats untouched for 90 days aren't read; a synced device's 90 end at its last sync
+    : rep.__scopeLabel ? "90 days per device" : "last 90 days";
   document.querySelectorAll(".bm-span").forEach(e => { e.textContent = isCodex ? "last 90 days" : "lifetime"; });
   // Burn rate KPI = the SAME window the gauge shows (the picker), not a fixed 2h — else the
   // card and the gauge disagree on one screen. scope=all → bmScopedRep has no
