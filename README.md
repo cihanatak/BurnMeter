@@ -104,7 +104,9 @@ on x.com with the card's text and copies the picture for you to paste.
 ## The numbers are estimates, not your bill
 
 Burnmeter multiplies the tokens in your logs by each provider's public **API list
-prices** (last checked 2026-12-30; `PRICES_VERIFIED_AT` in
+prices** (compared with the official pages every day by a
+[GitHub job](https://github.com/cihanatak/BurnMeter/actions/workflows/price-watch.yml);
+table last updated 2026-12-30, `PRICES_VERIFIED_AT` in
 [`burnmeter/pricing.py`](https://github.com/cihanatak/BurnMeter/blob/main/burnmeter/pricing.py)). That is what the same usage would
 cost through the API. If you're on a flat-fee plan such as Claude Pro/Max/Ultra or
 ChatGPT Plus/Pro, it is **not** what you pay. Use it to compare models, projects
