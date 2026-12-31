@@ -14,15 +14,15 @@ project has the right to relicense contributions, so pull requests need a signed
 [Contributor License Agreement](./.github/CLA.md). You keep the copyright in your
 work.
 
-Signing takes one comment. On your first pull request a bot posts a link to the
-CLA; reply on the pull request with:
+Signing takes one comment. Read the agreement, open your first pull request, and
+post this comment on it:
 
 ```
 I have read the CLA Document and I hereby sign the CLA
 ```
 
-The CLA check turns green, and later pull requests are covered. If the bot
-doesn't pick up your signature, comment `recheck`. Every commit in the pull
+The `CLA signed` check then turns green, and later pull requests are covered. If it
+doesn't, comment `recheck`; its log says what is missing. Every commit in the pull
 request must be authored by a GitHub account that has signed, so make sure the
 email in your commits is linked to your GitHub account.
 

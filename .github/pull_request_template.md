@@ -12,7 +12,8 @@
 
 ## Checklist
 
-- [ ] I signed the [CLA](https://github.com/cihanatak/BurnMeter/blob/main/.github/CLA.md) (the bot will ask on your first pull request)
+- [ ] I signed the [CLA](https://github.com/cihanatak/BurnMeter/blob/main/.github/CLA.md). First pull request? After opening it, post this
+      comment on it: `I have read the CLA Document and I hereby sign the CLA`
 - [ ] Costs stay labeled as estimates; any new price rows link the provider's pricing page
 - [ ] No new network calls, or they are opt-in and documented in the README
 - [ ] Docs updated if behavior changed
