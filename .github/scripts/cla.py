@@ -24,11 +24,11 @@ import urllib.request
 
 SENTENCE = "I have read the CLA Document and I hereby sign the CLA"
 RECHECK = "recheck"
-BRANCH = "cla-signatures"
+BRANCH = "cla-signatures-test"
 PATH = "signatures/version1/cla.json"
 WORKFLOW = "cla.yml"
 # The maintainer, and bots whose changes carry no copyright of a person.
-ALLOWED = ("cihanatak", "dependabot[bot]", "github-actions[bot]")
+ALLOWED = ()
 DOCUMENT = "https://github.com/cihanatak/BurnMeter/blob/main/.github/CLA.md"
 MAX_COMMITS = 250          # GitHub lists no more than this for one pull request
 
