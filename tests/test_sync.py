@@ -66,7 +66,7 @@ def test_relay_push_pull_roundtrip_and_zero_knowledge():
         try:
             cfg = _cfg(url)
             snap = {"v": 1, "device_id": cfg["device_id"], "label": "MacBook",
-                    "sources": {"claude": {"month_so_far": 777.0, "record_count": 9}}}
+                    "sources": {"claude": {"month_so_far": 777123.4567, "record_count": 9}}}
             blob = sync.encrypt_snapshot(snap, cfg)
             status, _ = sync._req(cfg, "PUT", "/v1/snap/" + cfg["device_id"], body=blob)
             assert status == 201
@@ -75,12 +75,12 @@ def test_relay_push_pull_roundtrip_and_zero_knowledge():
             stored = list(Path(storage).rglob("*.json"))
             assert stored, "relay stored nothing"
             raw = stored[0].read_text()
-            assert "777" not in raw and "MacBook" not in raw
+            assert "777123.4567" not in raw and "MacBook" not in raw   # "777" alone turns up in timestamps
 
             # pull → decrypt → identical snapshot
             devs = sync.pull(cfg)
             assert len(devs) == 1
-            assert devs[0]["sources"]["claude"]["month_so_far"] == 777.0
+            assert devs[0]["sources"]["claude"]["month_so_far"] == 777123.4567
             assert devs[0]["label"] == "MacBook"
         finally:
             httpd.shutdown()
