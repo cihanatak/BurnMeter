@@ -87,6 +87,7 @@ reads and writes at their own rates.
    *version* in `PRICES`, and a mapping in `resolve_price()` from the agent's
    model ids to those rows. Link the provider's pricing page in the pull request.
    If you re-checked the whole table, update `PRICES_VERIFIED_AT`.
+   `python .github/scripts/price_watch.py` compares it with the official pages.
 
 3. **Wire the source** in `burnmeter/server.py` (`pick_cache` and a `_Cache` with
    a `worker_config`) and `burnmeter/_worker.py` (a branch for your `source`). Add
